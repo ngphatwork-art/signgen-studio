@@ -1,0 +1,12 @@
+# Key API & cài đặt cá nhân
+settings.json
+.env
+
+# Kết quả gen
+output/
+
+__pycache__/
+*.pyc
+build/
+dist/
+input/
