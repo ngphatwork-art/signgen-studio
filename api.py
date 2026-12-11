@@ -239,6 +239,71 @@ def gemini_read(png_bytes, prompt, settings, model=None):
     return out
 
 
+def _model_sort_key(name):
+    """Xếp model mới nhất lên đầu: -latest trước, rồi theo số version giảm dần."""
+    import re as _re
+    latest = 0 if "latest" in name else 1
+    nums = [int(x) for x in _re.findall(r"\d+", name)][:2]
+    while len(nums) < 2:
+        nums.append(0)
+    return (latest, -nums[0], -nums[1], name)
+
+
+def list_models(settings):
+    """Lấy danh sách model từ API key hiện tại (không tốn tiền).
+    Trả (image_models, text_models)."""
+    provider = settings.get("provider")
+    key = settings.get("api_key", "")
+
+    if provider == "gemini":
+        base = (settings.get("gem_base_url") or "").rstrip("/") \
+            or "https://generativelanguage.googleapis.com"
+        headers = {"x-goog-api-key": key}
+        if "generativelanguage.googleapis.com" not in base:
+            headers["Authorization"] = f"Bearer {key}"
+        try:
+            resp = requests.get(f"{base}/v1beta/models", headers=headers,
+                                timeout=40)
+        except requests.RequestException as exc:
+            raise ApiError(f"Không kết nối được: {exc}") from exc
+        if resp.status_code != 200:
+            raise ApiError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+        names = []
+        for item in resp.json().get("models", []):
+            name = item.get("name", "").replace("models/", "")
+            methods = item.get("supportedGenerationMethods") or []
+            if name and "generateContent" in methods:
+                names.append(name)
+        images = [n for n in names if "image" in n or "banana" in n]
+        skip = ("embedding", "tts", "veo", "lyria", "robotics", "computer-use",
+                "transcribe", "gemma", "antigravity", "deep-research", "omni")
+        texts = []
+        for n in names:
+            if n in images:
+                continue
+            if not (n.startswith("gemini") and ("flash" in n or "pro" in n)):
+                continue
+            if any(x in n for x in skip):
+                continue
+            texts.append(n)
+        texts.sort(key=_model_sort_key)
+        images.sort(key=lambda n: (0 if "banana" in n else 1,) + _model_sort_key(n))
+        return images, texts
+
+    # OpenAI / relay: /v1/models
+    url = f"{_openai_base(settings)}/v1/models"
+    try:
+        resp = requests.get(url, headers={"Authorization": f"Bearer {key}"},
+                            timeout=40)
+    except requests.RequestException as exc:
+        raise ApiError(f"Không kết nối được: {exc}") from exc
+    if resp.status_code != 200:
+        raise ApiError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+    ids = [m.get("id") for m in resp.json().get("data", []) if m.get("id")]
+    images = [i for i in ids if "image" in i.lower()]
+    return sorted(images), sorted(i for i in ids if i not in images)
+
+
 def probe(settings):
     """Dò endpoint (không tốn tiền): xem route nào tồn tại.
     Trả về dict {path: status_code hoặc lỗi}. 401/403 = route có nhưng key sai;

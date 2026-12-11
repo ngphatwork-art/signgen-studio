@@ -102,6 +102,23 @@ Dùng được cả key bán lại qua relay, ví dụ `api.xah.io`:
 Nếu relay báo lỗi param lạ, app tự gửi lại với body tối thiểu
 `{model, prompt, n, size}` giống đúng curl mẫu.
 
+## Chọn model: chỉ cần nhập API key
+Trong ⚙ Cài đặt, sau khi dán key, bấm **⟳ Lấy model từ API key**:
+- Tool gọi `/v1beta/models` (Gemini) hoặc `/v1/models` (OpenAI/relay), **không tốn tiền**.
+- Ô **Model** được điền toàn bộ model tạo ảnh của tài khoản đó (mới nhất lên đầu,
+  nano-banana ưu tiên trước).
+- Ô **Model đọc ảnh (Pro)** được điền các model chữ/vision (mới nhất lên đầu).
+
+Không cần gõ tay tên model, và khi nhà cung cấp đổi tên/khai tử model thì chỉ bấm lại nút này.
+
+Danh sách gợi ý sẵn (đã kiểm tra bằng key thật):
+`gemini-nano-banana-3` · `gemini-nano-banana-2.1` · `nano-banana-pro-preview` ·
+`gemini-3.1-flash-image` · `gemini-3-pro-image` · `gemini-3.1-flash-lite-image` ·
+`gemini-2.5-flash-image` — model đọc ảnh: `gemini-3.8-flash`, `gemini-flash-latest`…
+
+> `gemini-2.5-flash` đã bị Google khoá với tài khoản mới → mặc định đọc ảnh dùng
+> `gemini-3.8-flash`.
+
 ## Cấu trúc
 ```
 app.py      # GUI tkinter

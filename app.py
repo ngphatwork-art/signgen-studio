@@ -61,7 +61,7 @@ DEFAULTS = {
     "tp_base_url": api.DEFAULT_TP_BASE if hasattr(api, "DEFAULT_TP_BASE") else "https://api.xah.io",
     "tp_mode": "auto",
     "tp_send_ref": False,
-    "read_model": "gemini-2.5-flash",
+    "read_model": "gemini-3.8-flash",
     # chế độ Pro: kết quả đọc ảnh + ảnh mẫu bố cục từng góc
     "pro_name": "", "pro_theme": "", "pro_accent": "",
 }
@@ -69,9 +69,14 @@ DEFAULTS = {
 MODELS = {
     "openai": ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare",
                "gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-1"],
-    # Google chính thức (không có "/" trong tên)
-    "gemini": ["gemini-2.5-flash-image", "gemini-3.1-flash-image",
-               "gemini-3-pro-image", "gemini-3.1-flash-lite-image",
+    # Google chính thức — tên đã kiểm tra bằng /v1beta/models
+    "gemini": ["gemini-nano-banana-3",
+               "gemini-nano-banana-2.1",
+               "nano-banana-pro-preview",
+               "gemini-3-pro-image",
+               "gemini-3.1-flash-image",
+               "gemini-3.1-flash-lite-image",
+               "gemini-2.5-flash-image",
                # của relay xah.io (bắt buộc có tiền tố seller)
                "haiphu95pdp/gemini-3.1-flash-image",
                "daongocson12022004/gemini-3.1-flash-image",
@@ -83,13 +88,17 @@ MODELS = {
         "phamhuyhoang28072005/gpt-image-2.6-sunburst",
         "cuzem3/gpt-image-2.5",
         "haiphu95pdp/gpt-image-2",
-        "phamhuyhoang28072005/gpt-image-2.6",
         "wowztools/Nano-Banana-2",
         "wowztools/nano-banana-pro",
         "haiphu95pdp/gemini-3.1-flash-image",
-        "hungdt/gemini-image-pro",
     ],
 }
+
+# model đọc ảnh (vision) — gemini-2.5-flash đã bị Google khoá với user mới
+READ_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
+               "gemini-3.5-flash", "gemini-3.5-flash-lite",
+               "gemini-flash-latest", "gemini-3.1-pro-preview",
+               "gemini-2.5-flash"]
 
 
 
@@ -1162,10 +1171,8 @@ class App(tk.Tk):
         tp_mode.set(self.settings.get("tp_mode") or "auto")
         row(9, "Kiểu gọi bên thứ 3", tp_mode)
 
-        read_model = ttk.Combobox(dlg, width=30, values=[
-            "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash",
-            "gemini-3.1-flash-image"])
-        read_model.set(self.settings.get("read_model") or "gemini-2.5-flash")
+        read_model = ttk.Combobox(dlg, width=30, values=READ_MODELS)
+        read_model.set(self.settings.get("read_model") or READ_MODELS[0])
         row(10, "Model đọc ảnh (Pro)", read_model)
 
         conc = ttk.Combobox(dlg, state="readonly", width=30,
@@ -1193,6 +1200,10 @@ class App(tk.Tk):
             {"provider": provider.get(), "api_key": key.get().strip(),
              "tp_base_url": tp_base.get().strip(),
              "gem_base_url": gem_base.get().strip()}, tp_mode, dlg)).pack(side="left")
+
+        self._btn(bar, "⟳  Lấy model từ API key", lambda: self._fetch_models(
+            provider, key, tp_base, gem_base, model, read_model, dlg)).pack(
+                side="left", padx=8)
 
         def save():
             self.settings.update({
@@ -1275,7 +1286,12 @@ class App(tk.Tk):
                     self._set_status("đọc xong")
                 self.post(apply)
             except api.ApiError as exc:
-                self._log(f"[Pro] lỗi đọc ảnh: {exc}", "err")
+                msg = str(exc)
+                self._log(f"[Pro] lỗi đọc ảnh: {msg[:300]}", "err")
+                if "no longer available" in msg or "NOT_FOUND" in msg:
+                    self._log("[Pro] model đọc ảnh đã bị Google khoá. Vào Cài đặt "
+                              "bấm “⟳ Lấy model từ API key” rồi chọn model chữ mới "
+                              "nhất (vd gemini-flash-latest).", "warn")
                 self.post(lambda: self._set_status("lỗi đọc ảnh"))
 
         threading.Thread(target=work, daemon=True).start()
@@ -1413,6 +1429,48 @@ class App(tk.Tk):
         self.running = False
         self.post(lambda: self.btn_start.configure(state="normal"))
         self.post(lambda: self.btn_stop.configure(state="disabled"))
+
+    def _fetch_models(self, provider, key, tp_base, gem_base, model_combo,
+                      read_combo, dlg):
+        """Lấy danh sách model thật từ API key, điền vào 2 combobox."""
+        if not key.get().strip():
+            messagebox.showwarning("Thiếu key", "Nhập API key trước.", parent=dlg)
+            return
+        conf = {"provider": provider.get(), "api_key": key.get().strip(),
+                "tp_base_url": tp_base.get().strip(),
+                "gem_base_url": gem_base.get().strip()}
+
+        def work():
+            try:
+                images, texts = api.list_models(conf)
+            except api.ApiError as exc:
+                self._log(f"Lấy model lỗi: {exc}", "err")
+                self.post(lambda: messagebox.showwarning(
+                    "Không lấy được model", str(exc)[:400], parent=dlg))
+                return
+
+            def apply():
+                if images:
+                    model_combo["values"] = images
+                    if model_combo.get() not in images:
+                        model_combo.set(images[0])
+                if texts:
+                    read_combo["values"] = texts
+                    current = read_combo.get()
+                    old = list(READ_MODELS)
+                    if current in old or current not in texts:
+                        read_combo.set(texts[0])
+                self._log(f"Lấy được {len(images)} model ảnh và "
+                          f"{len(texts)} model chữ từ API.", "ok")
+                demo = ", ".join(images[:5]) or "(không có)"
+                messagebox.showinfo(
+                    "Đã lấy danh sách model",
+                    f"{len(images)} model tạo ảnh:\n{demo}\n\n"
+                    f"{len(texts)} model chữ (dùng cho đọc ảnh ở chế độ Pro).",
+                    parent=dlg)
+            self.post(apply)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _pick_dir(self, entry):
         chosen = filedialog.askdirectory(initialdir=entry.get() or BASE)
