@@ -1305,30 +1305,58 @@ class App(tk.Tk):
         self.pro_refs.clear()
 
     def _pro_generate(self):
-        """Bấm Bắt đầu ở chế độ Pro: tự đọc ảnh (nếu cần) rồi gen 5 ảnh."""
-        item = self.current_item
-        if not item:
-            messagebox.showwarning("Chưa chọn ảnh", "Chọn 1 ảnh main ở danh sách trước.")
+        """Bấm Bắt đầu ở chế độ Pro: chạy cho TẤT CẢ ảnh main trong danh sách.
+        Mỗi ảnh tự đọc Tên / Chủ đề / Màu nhấn riêng (hoặc dùng giá trị đã điền)."""
+        if not self.items:
+            messagebox.showwarning("Chưa có ảnh", "Thêm ít nhất 1 ảnh main.")
             return
         if not self.settings.get("api_key"):
             messagebox.showwarning("Thiếu key", "Bấm ⚙ Cài đặt để nhập API key.")
             return
+
+        # chỉ chạy ảnh còn thiếu; ảnh đã đủ 5 thì bỏ qua
+        batch = []
+        for it in self.items:
+            if it["done"] >= 5 and all(s == 1 for s in it["status"]):
+                continue
+            pro = it.get("pro") or {}
+            batch.append((it, (pro.get("name", "").strip(),
+                               pro.get("theme", "").strip(),
+                               pro.get("accent", "").strip())))
+        if not batch:
+            messagebox.showinfo("Đã xong", "Tất cả ảnh main đã đủ 5 ảnh.")
+            return
+
         self.running = True
         self.stopping = False
         self.btn_start.configure(state="disabled")
         self.btn_stop.configure(state="normal")
-        self._log(f"[Pro] bắt đầu cho {item['sku']}", "ok")
-        # lấy thông tin của đúng ảnh này (mỗi ảnh có bộ giá trị riêng)
-        pro = item.get("pro") or {}
-        prefill = (pro.get("name", "").strip(),
-                   pro.get("theme", "").strip(),
-                   pro.get("accent", "").strip())
-        threading.Thread(target=self._pro_auto_run, args=(item, prefill),
+        self._log(f"[Pro] bắt đầu {len(batch)} ảnh main × 5 góc = "
+                  f"{len(batch) * 5} ảnh", "ok")
+        threading.Thread(target=self._pro_batch, args=(batch,),
                          daemon=True).start()
 
-    def _pro_auto_run(self, item, prefill=("", "", "")):
+    def _pro_batch(self, batch):
+        """Chạy lần lượt từng ảnh main; mỗi ảnh tự đọc thông tin riêng."""
+        total = len(batch) * 5
+        done = 0
+        try:
+            for n, (item, prefill) in enumerate(batch, 1):
+                if self.stopping:
+                    break
+                self._log(f"[Pro] ({n}/{len(batch)}) ảnh main {item['sku']}")
+                got = self._pro_auto_run(item, prefill, (done, total))
+                done += got
+                self._set_progress(done, total)
+        finally:
+            self._set_status("sẵn sàng")
+            self._log(f"[Pro] kết thúc run · {done}/{total} ảnh", "ok")
+            self._pro_done()
+
+    def _pro_auto_run(self, item, prefill=("", "", ""), prog=(0, 5)):
         """Đọc Tên/Chủ đề/Màu nhấn từ ảnh main rồi gen. 3 ô để trống =
-        hoàn toàn tự động; đã điền sẵn thì dùng giá trị đó, bỏ qua bước đọc."""
+        hoàn toàn tự động; đã điền sẵn thì dùng giá trị đó, bỏ qua bước đọc.
+        Trả về số ảnh đã tạo xong cho ảnh main này."""
         name, theme, accent = prefill
 
         if name and theme and accent:
@@ -1379,24 +1407,23 @@ class App(tk.Tk):
                     self.post(unlock_ask)
                     self.post(lambda: self._set_status("sẵn sàng"))
                     self._log("[Pro] cần nhập tay 3 ô rồi chạy lại.", "err")
-                    self._pro_done()
-                    return
+                    return 0
                 self._log("[Pro] dùng giá trị đang có trong 3 ô.", "warn")
 
         if self.stopping:
-            self._pro_done()
-            return
-        self._pro_pipeline(item, name, theme, accent)
+            return 0
+        return self._pro_pipeline(item, name, theme, accent, prog=prog)
 
-    def _pro_pipeline(self, item, name, theme, accent):
-        """Sinh 5 ảnh Pro song song có giới hạn, mỗi ảnh độc lập."""
+    def _pro_pipeline(self, item, name, theme, accent, prog=(0, 5)):
+        """Sinh 5 ảnh Pro song song có giới hạn, mỗi ảnh độc lập.
+        prog = (base, total) cho thanh tiến trình của cả lô.
+        Trả về số ảnh tạo xong trong lần này."""
         try:
             png = item["png"] or core.load_main_image(item["path"])
             item["png"] = png
         except Exception as exc:  # noqa: BLE001
             self._log(f"[Pro] không đọc được ảnh main: {exc}", "err")
-            self._pro_done()
-            return
+            return 0
 
         sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
         prompts_dir = os.path.join(self.settings["out_dir"], "prompts_used")
@@ -1405,6 +1432,9 @@ class App(tk.Tk):
 
         def one(idx, angle):
             if self.stopping:
+                return
+            # bỏ qua góc đã có ảnh thành công (không gen lại tốn tiền)
+            if item["status"][idx] == 1:
                 return
             ref_path = self.pro_refs.get(idx)
             has_ref = bool(ref_path)
@@ -1461,7 +1491,7 @@ class App(tk.Tk):
             self._show_image(final, f"{item['sku']} · Pro {angle['id']} "
                                     f"{angle['label']} ✓")
             self._log(f"[Pro] {angle['id']} xong → {os.path.basename(path)}", "ok")
-            self._set_progress(done_count[0], 5)
+            self._set_progress(min(prog[0] + done_count[0], prog[1]), prog[1])
 
         try:
             limit = max(1, min(int(self.settings.get("pro_concurrency", 3)), 5))
@@ -1487,9 +1517,8 @@ class App(tk.Tk):
             "model": self.settings["model"], "done": done_count[0],
             "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         })
-        self._log(f"[Pro] hoàn tất {done_count[0]}/5 ảnh", "ok")
-        self._set_status("sẵn sàng")
-        self._pro_done()
+        self._log(f"[Pro] {item['sku']} xong {done_count[0]}/5 ảnh", "ok")
+        return done_count[0]
 
     def _pro_done(self):
         self.running = False

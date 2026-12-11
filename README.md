@@ -28,12 +28,14 @@ Double-click `build_exe.bat` (cần Python + pip). Kết quả: `dist\SignGenStu
 |---|---|
 | **Tự động** | Gen liên tục hết 5 ảnh của từng SKU, không dừng. |
 | **Thủ công** | Gen 1 ảnh → dừng chờ bạn xem, có ô nhập prompt sửa rồi gen lại. |
-| **Pro** | Tự đọc **Tên / Chủ đề / Màu nhấn** từ ảnh main bằng model vision, rồi gen 5 ảnh theo prompt riêng của từng góc (theo spec PDF). |
+| **Pro** | Tự đọc **Tên / Chủ đề / Màu nhấn** từ ảnh main bằng model vision, rồi gen 5 ảnh theo prompt riêng của từng góc (theo spec PDF). Bấm Bắt đầu 1 lần là chạy **tất cả ảnh main** trong danh sách, mỗi ảnh tự đọc thông tin riêng. |
 
 ### Chế độ Pro
-1. Chọn ảnh main trong danh sách → bấm **▶ Bắt đầu**.
-   Tool **tự đọc** Tên / Chủ đề / Màu nhấn từ ảnh (model vision trả JSON
-   `{name, theme, accent}`) rồi gen luôn 5 ảnh — không cần bấm thêm bước nào.
+1. Thêm bao nhiêu ảnh main cũng được (mỗi ảnh 1 SKU, 1 tên, 1 chủ đề khác nhau) →
+   bấm **▶ Bắt đầu** một lần.
+   Tool chạy lần lượt từng ảnh, **tự đọc** Tên / Chủ đề / Màu nhấn từ chính ảnh đó
+   (model vision trả JSON `{name, theme, accent}`) rồi gen luôn 5 ảnh — không cần
+   bấm thêm bước nào. Log ghi `[Pro] (2/3) ảnh main SOPHIE` để biết đang ở đâu.
 2. Mỗi ảnh có bộ Tên / Chủ đề / Màu nhấn **riêng**, **mới thêm luôn để trống**
    (không dính dữ liệu của ảnh trước). Mặc định các ô ở trạng thái **chỉ đọc**;
    tick **Cho sửa tay** ở card ẢNH MAIN nếu muốn sửa/ghi đè trước khi gen.
@@ -147,4 +149,4 @@ core.py     # ảnh main, upscale, manifest, thumbnail
 ## Chưa có (so với spec đầy đủ)
 - QA tự động bằng vision model (bước kiểm tra sai tên/sai size).
 - CLI `signgen run/resume/qa/cost` và `--mock`.
-- Chạy song song nhiều SKU (hiện tuần tự, an toàn cho rate limit tier thấp).
+- Chạy song song nhiều SKU cùng lúc (hiện tuần tự từng ảnh main — an toàn cho rate limit tier thấp).
