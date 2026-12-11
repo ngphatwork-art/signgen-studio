@@ -1,0 +1,18 @@
+{
+  "provider": "gemini",
+  "model": "gemini-nano-banana-3",
+  "quality": "high",
+  "upscale": 2048,
+  "out_dir": "",
+  "api_key": "",
+  "skip_existing": true,
+  "tp_base_url": "https://api.xah.io",
+  "tp_mode": "auto",
+  "tp_send_ref": false,
+  "read_model": "gemini-flash-latest",
+  "pro_name": "",
+  "pro_theme": "",
+  "pro_accent": "",
+  "gem_base_url": "",
+  "pro_concurrency": 3
+}

@@ -102,6 +102,17 @@ Dùng được cả key bán lại qua relay, ví dụ `api.xah.io`:
 Nếu relay báo lỗi param lạ, app tự gửi lại với body tối thiểu
 `{model, prompt, n, size}` giống đúng curl mẫu.
 
+## Cho người khác test
+1. Tải `SignGenStudio.exe` từ **Releases**, đặt vào 1 thư mục riêng, mở app.
+2. Tải `settings.example.json` về, **đổi tên thành `settings.json`**, đặt cạnh file exe
+   → app mở lên đã sẵn provider `gemini` + model `gemini-nano-banana-3` + quality high.
+3. Mở ⚙ Cài đặt, **dán API key Gemini của bạn** (aistudio.google.com/apikey, miễn phí)
+   → Lưu. Nếu ô Model/đọc ảnh thiếu model gì, bấm **⟳ Lấy model từ API key**.
+4. Thêm 1 ảnh main → chọn chế độ **Pro** → Đọc thông tin → Tạo 5 ảnh.
+
+> File `settings.json` chứa key KHÔNG được commit/push lên GitHub — repo chỉ có
+> `settings.example.json` (không chứa key). Ai có key riêng của họ.
+
 ## Chọn model: chỉ cần nhập API key
 Trong ⚙ Cài đặt, sau khi dán key, bấm **⟳ Lấy model từ API key**:
 - Tool gọi `/v1beta/models` (Gemini) hoặc `/v1/models` (OpenAI/relay), **không tốn tiền**.
