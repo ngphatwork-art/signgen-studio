@@ -2,6 +2,7 @@
 """SignGen Studio - GUI gen 5 ảnh listing từ 1 ảnh main (OpenAI / Gemini / relay)."""
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -12,6 +13,7 @@ from PIL import Image, ImageTk
 
 import api
 import core
+import pro_prompts
 import prompts
 
 # Bật DPI awareness trước khi tạo cửa sổ: nếu không, Windows 125%/150% sẽ
@@ -59,6 +61,9 @@ DEFAULTS = {
     "tp_base_url": api.DEFAULT_TP_BASE if hasattr(api, "DEFAULT_TP_BASE") else "https://api.xah.io",
     "tp_mode": "auto",
     "tp_send_ref": False,
+    "read_model": "gemini-2.5-flash",
+    # chế độ Pro: kết quả đọc ảnh + ảnh mẫu bố cục từng góc
+    "pro_name": "", "pro_theme": "", "pro_accent": "",
 }
 
 MODELS = {
@@ -100,6 +105,7 @@ class App(tk.Tk):
         self.settings = self._load_settings()
         self.items = []          # mỗi ảnh main: dict(path, sku, name, png, status, done)
         self.mode = tk.StringVar(value="auto")
+        self.pro_refs = {}       # góc -> đường dẫn ảnh mẫu bố cục (chế độ Pro)
         self.gate = threading.Event()
         self.decision = None
         self.repair_text = ""
@@ -120,8 +126,29 @@ class App(tk.Tk):
         # theme phải set TRƯỚC khi cấu hình style, nếu không style sẽ bị reset
         ttk.Style(self).theme_use("clam")
 
+        # hàng đợi cập nhật UI từ worker thread (tkinter không thread-safe)
+        self._q = queue.Queue()
+
         self._build()
+        self._pump()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # ---------- cầu nối thread an toàn ----------
+    def post(self, fn):
+        """Đưa hàm vào hàng đợi để main thread thực thi (gọi được từ thread)."""
+        self._q.put(fn)
+
+    def _pump(self):
+        try:
+            while True:
+                fn = self._q.get_nowait()
+                try:
+                    fn()
+                except Exception as exc:  # noqa: BLE001
+                    print("UI task error:", exc)
+        except queue.Empty:
+            pass
+        self.after(60, self._pump)
 
     # ---------- tiện ích ----------
     def _load_settings(self):
@@ -246,7 +273,8 @@ class App(tk.Tk):
                        highlightthickness=1)
         seg.pack(side="right", padx=(0, 16), pady=18)
         self.mode_btns = {}
-        for value, label in (("auto", "Tự động"), ("manual", "Thủ công")):
+        for value, label in (("auto", "Tự động"), ("manual", "Thủ công"),
+                             ("pro", "Pro")):
             b = tk.Radiobutton(seg, text=label, value=value, variable=self.mode,
                                indicatoron=False, bg=PANEL2, fg=MUTED,
                                selectcolor=ACCENT, activebackground=ACCENT,
@@ -264,6 +292,13 @@ class App(tk.Tk):
             b.configure(bg=ACCENT if active else PANEL2,
                         fg="#FFFFFF" if active else MUTED)
         self.manual_mode = self.mode.get() == "manual"
+        self.pro_mode = self.mode.get() == "pro"
+        # panel Pro chỉ hiện ở chế độ Pro
+        if hasattr(self, "pro_card"):
+            if self.pro_mode:
+                self.pro_card.pack(fill="both", expand=True, pady=(14, 0))
+            else:
+                self.pro_card.pack_forget()
 
 
     # ---------- sidebar ----------
@@ -327,6 +362,58 @@ class App(tk.Tk):
         self.name_entry.bind("<KeyRelease>", self._name_changed)
         tk.Label(form, text="Dùng cho tiêu đề & chữ trên ảnh gen ra",
                  bg=PANEL, fg=MUTED, font=(FONT, 8)).pack(anchor="w", pady=(6, 0))
+
+        self._build_pro_panel(side)
+
+    # ---------- panel chế độ Pro ----------
+    def _build_pro_panel(self, parent):
+        card = self._card(parent, "CHẾ ĐỘ PRO", "tự đọc từ ảnh main")
+        self.pro_card = card
+
+        inner = card.inner
+        tk.Label(inner, text="Tự đọc Tên / Chủ đề / Màu nhấn từ ảnh main, "
+                             "rồi gen 5 ảnh theo prompt riêng.",
+                 bg=PANEL, fg=MUTED, font=(FONT, 8), justify="left",
+                 wraplength=270).pack(anchor="w", pady=(0, 8))
+
+        self._btn(inner, "⤓   Đọc thông tin từ ảnh", self._pro_read).pack(fill="x")
+
+        for key, label, hint in (
+                ("pro_name", "TÊN", "đúng chính tả như trên biển"),
+                ("pro_theme", "CHỦ ĐỀ", "vd: pastel pink unicorn and rainbow"),
+                ("pro_accent", "MÀU NHẤN", "vd: soft pink")):
+            tk.Label(inner, text=label, bg=PANEL, fg=MUTED,
+                     font=(FONT, 8, "bold")).pack(anchor="w", pady=(8, 3))
+            var = tk.StringVar(value=self.settings.get(key, ""))
+            entry = self._field(inner, width=30)
+            entry.configure(textvariable=var, font=(FONT, 10))
+            entry.pack(fill="x", ipady=5)
+            setattr(self, key + "_var", var)
+            tk.Label(inner, text=hint, bg=PANEL, fg="#6B7280",
+                     font=(FONT, 7)).pack(anchor="w", pady=(3, 0))
+
+        tk.Label(inner, text="ẢNH MẪU BỐ CỤC (tuỳ chọn)", bg=PANEL, fg=MUTED,
+                 font=(FONT, 8, "bold")).pack(anchor="w", pady=(10, 4))
+        self._pro_refs_row(inner)
+
+        self._btn(inner, "▶   Tạo 5 ảnh (Pro)", self._pro_generate,
+                  primary=True).pack(fill="x", pady=(12, 0))
+
+    def _pro_refs_row(self, inner):
+        row = tk.Frame(inner, bg=PANEL)
+        row.pack(fill="x")
+        self.pro_ref_labels = {}
+        for i, angle in enumerate(pro_prompts.PRO_ANGLES):
+            row.columnconfigure(i, weight=1, uniform="pr")
+            cell = tk.Frame(row, bg=PANEL2, highlightbackground=LINE,
+                            highlightthickness=1, cursor="hand2")
+            cell.grid(row=0, column=i, padx=(0 if i == 0 else 4, 0), sticky="ew")
+            lbl = tk.Label(cell, text=angle["id"], bg=PANEL2, fg=MUTED,
+                           font=(FONT, 8), height=2)
+            lbl.pack(fill="both", expand=True, padx=2, pady=2)
+            for w in (cell, lbl):
+                w.bind("<Button-1>", lambda e, idx=i: self._pro_pick_ref(idx))
+            self.pro_ref_labels[i] = lbl
 
 
     # ---------- cột giữa ----------
@@ -542,16 +629,16 @@ class App(tk.Tk):
             self.log.insert("end", f"{text}\n", (tag,) if tag else ())
             self.log.see("end")
             self.log.configure(state="disabled")
-        self.after(0, do)
+        self.post(do)
 
     def _set_status(self, text):
-        self.after(0, lambda: self.status_label.configure(text=text))
+        self.post(lambda: self.status_label.configure(text=text))
 
     def _set_cost(self):
-        self.after(0, lambda: self.cost_label.configure(text=f"${self.total_cost:.3f}"))
+        self.post(lambda: self.cost_label.configure(text=f"${self.total_cost:.3f}"))
 
     def _set_progress(self, done, total):
-        self.after(0, lambda: self.progress.configure(maximum=max(total, 1), value=done))
+        self.post(lambda: self.progress.configure(maximum=max(total, 1), value=done))
 
     def _show_image(self, png_bytes, caption=""):
         """Hiện ảnh trong khung lớn (tự co theo kích thước khung) + cập nhật caption."""
@@ -568,7 +655,7 @@ class App(tk.Tk):
             self.empty_state.place_forget()
             if caption:
                 self.preview_sub.configure(text=caption)
-        self.after(0, do)
+        self.post(do)
 
     def _on_preview_resize(self, event=None):
         """Khung ảnh đổi kích thước -> vẽ lại ảnh vừa khung (debounce 120ms)."""
@@ -607,7 +694,7 @@ class App(tk.Tk):
                     cell.img.configure(image="", text="—", fg="#4B5563",
                                        bg=PANEL2)
             self._paint_tabs()
-        self.after(0, do)
+        self.post(do)
 
     def _select_angle(self, idx):
         """Click tab/thumbnail -> xem ảnh của góc đó."""
@@ -644,12 +731,15 @@ class App(tk.Tk):
         def do():
             self.tree.set(item["sku"], "done", f"{item['done']}/5")
             self._refresh_gallery(item)
-        self.after(0, do)
+        self.post(do)
 
 
     # ---------- chạy ----------
     def _start(self):
         if self.running:
+            return
+        if getattr(self, "pro_mode", False):
+            self._pro_generate()
             return
         if not self.items:
             messagebox.showwarning("Chưa có ảnh", "Thêm ít nhất 1 ảnh main.")
@@ -715,8 +805,8 @@ class App(tk.Tk):
                 self._set_progress(done, total)
         finally:
             self.running = False
-            self.after(0, lambda: self.btn_start.configure(state="normal"))
-            self.after(0, lambda: self.btn_stop.configure(state="disabled"))
+            self.post(lambda: self.btn_start.configure(state="normal"))
+            self.post(lambda: self.btn_stop.configure(state="disabled"))
             self._log(f"Kết thúc run · tổng ${self.total_cost:.3f}", "ok")
 
     def _run_sku(self, item):
@@ -739,7 +829,7 @@ class App(tk.Tk):
             if item["status"][idx] == 1:
                 continue
 
-            self.after(0, lambda i=idx: self._mark_generating(i))
+            self.post(lambda i=idx: self._mark_generating(i))
             self._set_status(f"{item['sku']} · {angle['id']} {angle['label']}")
             attempt = 0
 
@@ -782,7 +872,7 @@ class App(tk.Tk):
                 if self.manual_mode:
                     self.gate.clear()
                     self.decision = None
-                    self.after(0, lambda a=angle, at=attempt:
+                    self.post(lambda a=angle, at=attempt:
                                self._show_review(f"{item['sku']} · {a['id']} "
                                                  f"{a['label']} · lần {at}"))
                     self.gate.wait()
@@ -1072,6 +1162,17 @@ class App(tk.Tk):
         tp_mode.set(self.settings.get("tp_mode") or "auto")
         row(9, "Kiểu gọi bên thứ 3", tp_mode)
 
+        read_model = ttk.Combobox(dlg, width=30, values=[
+            "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash",
+            "gemini-3.1-flash-image"])
+        read_model.set(self.settings.get("read_model") or "gemini-2.5-flash")
+        row(10, "Model đọc ảnh (Pro)", read_model)
+
+        conc = ttk.Combobox(dlg, state="readonly", width=30,
+                            values=["1", "2", "3", "4", "5"])
+        conc.set(str(self.settings.get("pro_concurrency", 3)))
+        row(11, "Số request song song (Pro)", conc)
+
         send_ref = tk.BooleanVar(value=bool(self.settings.get("tp_send_ref")))
         tk.Checkbutton(dlg, text="Gửi kèm ảnh main cả khi fallback sang generations "
                                  "(edits/chat luôn gửi)",
@@ -1101,6 +1202,8 @@ class App(tk.Tk):
                 "tp_base_url": tp_base.get().strip(),
                 "tp_mode": tp_mode.get(), "tp_send_ref": send_ref.get(),
                 "gem_base_url": gem_base.get().strip(),
+                "read_model": read_model.get().strip(),
+                "pro_concurrency": int(conc.get()),
             })
             self._save_settings()
             self._log(f"Đã lưu cài đặt: {provider.get()} / {model.get().strip()}", "ok")
@@ -1108,6 +1211,208 @@ class App(tk.Tk):
 
         self._btn(bar, "Lưu", save, primary=True).pack(side="right")
         self._btn(bar, "Huỷ", dlg.destroy).pack(side="right", padx=8)
+
+    # ---------- chế độ Pro ----------
+    def _pro_pick_ref(self, idx):
+        path = filedialog.askopenfilename(
+            title=f"Ảnh mẫu bố cục cho ảnh {idx + 1}",
+            filetypes=[("Ảnh", "*.png *.jpg *.jpeg *.webp")])
+        if not path:
+            return
+        self.pro_refs[idx] = path
+        lbl = self.pro_ref_labels[idx]
+        try:
+            with Image.open(path) as im:
+                im = im.convert("RGB")
+                im.thumbnail((60, 40), Image.LANCZOS)
+                photo = ImageTk.PhotoImage(im)
+            self.big.append(photo)
+            lbl.configure(image=photo, text="", height=2)
+        except Exception:  # noqa: BLE001
+            lbl.configure(text="✓", fg=OK)
+        self._log(f"[Pro] đã gắn ảnh mẫu cho ảnh {idx + 1}")
+
+    def _pro_read(self):
+        """Đọc Tên / Chủ đề / Màu nhấn từ ảnh main bằng model vision."""
+        item = self.current_item
+        if not item:
+            messagebox.showwarning("Chưa chọn ảnh", "Chọn 1 ảnh main ở danh sách trước.")
+            return
+        if not self.settings.get("api_key"):
+            messagebox.showwarning("Thiếu key", "Bấm ⚙ Cài đặt để nhập API key.")
+            return
+        self._log(f"[Pro] đang đọc ảnh {item['sku']}…")
+        self._set_status("đang đọc thông tin từ ảnh main…")
+
+        def work():
+            try:
+                png = item["png"] or core.load_main_image(item["path"])
+                item["png"] = png
+                raw = api.gemini_read(png, pro_prompts.READ_PROMPT, self.settings)
+                data, err = pro_prompts.parse_read_json(raw)
+                if err:
+                    self._log(f"[Pro] đọc ảnh lỗi: {err}", "err")
+                    self.post(lambda: messagebox.showwarning(
+                        "Đọc ảnh thất bại",
+                        f"{err}\n\nNhập tay Tên / Chủ đề / Màu nhấn."))
+                    self.post(lambda: self._set_status("cần nhập tay"))
+                    return
+
+                def apply():
+                    self.pro_name_var.set(data["name"])
+                    self.pro_theme_var.set(data["theme"])
+                    self.pro_accent_var.set(data["accent"])
+                    for k, v in (("pro_name", data["name"]),
+                                 ("pro_theme", data["theme"]),
+                                 ("pro_accent", data["accent"])):
+                        self.settings[k] = v
+                    self._save_settings()
+                    self.name_var.set(data["name"])
+                    item["name"] = data["name"]
+                    self.tree.set(item["sku"], "name", data["name"])
+                    self._log(f"[Pro] Tên: {data['name']} · Chủ đề: "
+                              f"{data['theme']} · Màu: {data['accent']}", "ok")
+                    self._set_status("đọc xong")
+                self.post(apply)
+            except api.ApiError as exc:
+                self._log(f"[Pro] lỗi đọc ảnh: {exc}", "err")
+                self.post(lambda: self._set_status("lỗi đọc ảnh"))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _pro_generate(self):
+        """Tạo 5 ảnh theo prompt Pro, chạy song song có giới hạn."""
+        item = self.current_item
+        if not item:
+            messagebox.showwarning("Chưa chọn ảnh", "Chọn 1 ảnh main ở danh sách trước.")
+            return
+        if not self.settings.get("api_key"):
+            messagebox.showwarning("Thiếu key", "Bấm ⚙ Cài đặt để nhập API key.")
+            return
+        name = self.pro_name_var.get().strip()
+        theme = self.pro_theme_var.get().strip()
+        accent = self.pro_accent_var.get().strip()
+        if not (name and theme and accent):
+            messagebox.showwarning(
+                "Thiếu thông tin",
+                "Cần đủ Tên / Chủ đề / Màu nhấn.\nBấm Đọc thông tin từ ảnh "
+                "hoặc nhập tay.")
+            return
+        self.running = True
+        self.stopping = False
+        self.btn_start.configure(state="disabled")
+        self.btn_stop.configure(state="normal")
+        self._log(f"[Pro] tạo 5 ảnh cho {item['sku']} · tên {name}", "ok")
+        threading.Thread(target=self._pro_pipeline,
+                         args=(item, name, theme, accent), daemon=True).start()
+
+    def _pro_pipeline(self, item, name, theme, accent):
+        """Sinh 5 ảnh Pro song song có giới hạn, mỗi ảnh độc lập."""
+        try:
+            png = item["png"] or core.load_main_image(item["path"])
+            item["png"] = png
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"[Pro] không đọc được ảnh main: {exc}", "err")
+            self._pro_done()
+            return
+
+        sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
+        prompts_dir = os.path.join(self.settings["out_dir"], "prompts_used")
+        os.makedirs(prompts_dir, exist_ok=True)
+        done_count = [0]
+
+        def one(idx, angle):
+            if self.stopping:
+                return
+            ref_path = self.pro_refs.get(idx)
+            has_ref = bool(ref_path)
+            prompt, err = pro_prompts.build_pro_prompt(
+                angle, name, theme, accent, has_ref=has_ref)
+            if err:
+                self._log(f"[Pro] {angle['id']} lỗi prompt: {err}", "err")
+                item["status"][idx] = 2
+                self._refresh_tree(item)
+                return
+
+            images = [png]
+            if has_ref:
+                try:
+                    images.append(core.load_main_image(ref_path))
+                except Exception as exc:  # noqa: BLE001
+                    self._log(f"[Pro] ảnh mẫu {angle['id']} lỗi: {exc}", "warn")
+
+            self._set_status(f"{item['sku']} · Pro {angle['id']} {angle['label']}…")
+            self.post(lambda i=idx: self._mark_generating(i))
+            try:
+                raw, _text = api.gemini_multi(images, prompt, self.settings)
+            except api.ApiError as exc:
+                msg = str(exc)
+                self._log(f"[Pro] {angle['id']} lỗi: {msg[:250]}", "err")
+                if "safety" in msg.lower() or "blocked" in msg.lower():
+                    self._log("[Pro] ảnh có trẻ em dễ bị chặn — thử lại "
+                              "hoặc đổi prompt.", "warn")
+                item["status"][idx] = 2
+                self._refresh_tree(item)
+                return
+            if raw is None:
+                self._log(f"[Pro] {angle['id']}: model chỉ trả chữ, không có ảnh",
+                          "err")
+                item["status"][idx] = 2
+                self._refresh_tree(item)
+                return
+
+            final = core.upscale(raw, self.settings["upscale"])
+            path = core.save_png(final, os.path.join(
+                sku_dir, f"{angle['id']}_{angle['key']}.png"))
+            core.save_png(raw, os.path.join(
+                sku_dir, f"{angle['id']}_{angle['key']}_raw.png"))
+            with open(os.path.join(prompts_dir,
+                                   f"{item['sku']}_{angle['id']}_pro.txt"),
+                      "w", encoding="utf-8") as f:
+                f.write(prompt)
+
+            self.gallery.setdefault(item["sku"], {})[idx] = final
+            item["status"][idx] = 1
+            item["done"] += 1
+            done_count[0] += 1
+            self._refresh_tree(item)
+            self._show_image(final, f"{item['sku']} · Pro {angle['id']} "
+                                    f"{angle['label']} ✓")
+            self._log(f"[Pro] {angle['id']} xong → {os.path.basename(path)}", "ok")
+            self._set_progress(done_count[0], 5)
+
+        try:
+            limit = max(1, min(int(self.settings.get("pro_concurrency", 3)), 5))
+        except (TypeError, ValueError):
+            limit = 3
+
+        threads = []
+        for idx, angle in enumerate(pro_prompts.PRO_ANGLES):
+            if self.stopping:
+                break
+            t = threading.Thread(target=one, args=(idx, angle), daemon=True)
+            t.start()
+            threads.append(t)
+            if len(threads) >= limit:
+                for th in threads:
+                    th.join()
+                threads = []
+        for th in threads:
+            th.join()
+
+        core.append_manifest(sku_dir, {
+            "mode": "pro", "name": name, "theme": theme, "accent": accent,
+            "model": self.settings["model"], "done": done_count[0],
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        self._log(f"[Pro] hoàn tất {done_count[0]}/5 ảnh", "ok")
+        self._set_status("sẵn sàng")
+        self._pro_done()
+
+    def _pro_done(self):
+        self.running = False
+        self.post(lambda: self.btn_start.configure(state="normal"))
+        self.post(lambda: self.btn_stop.configure(state="disabled"))
 
     def _pick_dir(self, entry):
         chosen = filedialog.askdirectory(initialdir=entry.get() or BASE)
@@ -1146,7 +1451,7 @@ class App(tk.Tk):
                 ok = edits_ok
             for line in lines:
                 self._log(line, "ok" if ok and "KẾT LUẬN" in line else "warn")
-            self.after(0, lambda: messagebox.showinfo("Kết quả kiểm tra",
+            self.post(lambda: messagebox.showinfo("Kết quả kiểm tra",
                                                      "\n".join(lines)))
 
         threading.Thread(target=work, daemon=True).start()

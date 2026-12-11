@@ -180,6 +180,65 @@ def _thirdparty_generate(png_bytes, prompt, settings, quality):
         raise
 
 
+def gemini_multi(images, prompt, settings):
+    """Gọi Gemini với NHIỀU ảnh đầu vào (chế độ Pro: [ảnh main, ảnh mẫu]).
+    Trả (png_bytes, text) - png_bytes có thể None nếu model chỉ trả chữ."""
+    base = _gemini_base(settings)
+    url = f"{base}/v1beta/models/{settings['model']}:generateContent"
+    parts = [{"inline_data": {"mime_type": "image/png",
+                              "data": base64.b64encode(img).decode()}}
+             for img in images]
+    parts.append({"text": prompt})
+    body = {"contents": [{"parts": parts}],
+            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}}
+    headers = {"x-goog-api-key": settings["api_key"],
+               "Content-Type": "application/json"}
+    if "generativelanguage.googleapis.com" not in base:
+        headers["Authorization"] = f"Bearer {settings['api_key']}"
+    data = _post(url, headers=headers, json_body=body)
+
+    png = None
+    texts = []
+    for cand in data.get("candidates", []):
+        for part in cand.get("content", {}).get("parts", []):
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data") and png is None:
+                png = base64.b64decode(inline["data"])
+            if part.get("text"):
+                texts.append(part["text"])
+    text = "\n".join(texts)
+    if png is None and not text:
+        raise ApiError("Model không trả ảnh lẫn chữ: "
+                       + json.dumps(data, ensure_ascii=False)[:400])
+    return png, text
+
+
+def gemini_read(png_bytes, prompt, settings, model=None):
+    """Gọi model đọc ảnh (vision) và trả text."""
+    conf = dict(settings, model=(model or settings.get("read_model")
+                                 or settings["model"]))
+    base = _gemini_base(conf)
+    url = f"{base}/v1beta/models/{conf['model']}:generateContent"
+    body = {"contents": [{"parts": [
+        {"inline_data": {"mime_type": "image/png",
+                         "data": base64.b64encode(png_bytes).decode()}},
+        {"text": prompt},
+    ]}], "generationConfig": {"responseModalities": ["TEXT"]}}
+    headers = {"x-goog-api-key": conf["api_key"],
+               "Content-Type": "application/json"}
+    if "generativelanguage.googleapis.com" not in base:
+        headers["Authorization"] = f"Bearer {conf['api_key']}"
+    data = _post(url, headers=headers, json_body=body)
+    texts = [part.get("text", "")
+             for cand in data.get("candidates", [])
+             for part in cand.get("content", {}).get("parts", [])]
+    out = "\n".join(t for t in texts if t).strip()
+    if not out:
+        raise ApiError("Model đọc ảnh không trả text: "
+                       + json.dumps(data, ensure_ascii=False)[:300])
+    return out
+
+
 def probe(settings):
     """Dò endpoint (không tốn tiền): xem route nào tồn tại.
     Trả về dict {path: status_code hoặc lỗi}. 401/403 = route có nhưng key sai;

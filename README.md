@@ -23,11 +23,28 @@ hoặc double-click `run_gui.bat` (tự cài thư viện rồi mở app).
 ## Tự build lại EXE
 Double-click `build_exe.bat` (cần Python + pip). Kết quả: `dist\SignGenStudio.exe`.
 
-## 2 chế độ chạy
+## 3 chế độ chạy
 | Chế độ | Hành vi |
 |---|---|
 | **Tự động** | Gen liên tục hết 5 ảnh của từng SKU, không dừng. |
-| **Thủ công** | Gen 1 ảnh → dừng lại chờ bạn xem. Ô **prompt sửa** hiện ra: gõ lỗi cần sửa (hoặc chọn nhanh mã `R_SIZE`, `R_NAME`, `R_SCALE`…) rồi bấm **↻ Sửa & gen lại**, hoặc **✓ Tiếp tục** để sang ảnh sau, hoặc **⏭ Bỏ qua**. |
+| **Thủ công** | Gen 1 ảnh → dừng chờ bạn xem, có ô nhập prompt sửa rồi gen lại. |
+| **Pro** | Tự đọc **Tên / Chủ đề / Màu nhấn** từ ảnh main bằng model vision, rồi gen 5 ảnh theo prompt riêng của từng góc (theo spec PDF). |
+
+### Chế độ Pro
+1. Chọn ảnh main trong danh sách → bấm **⤓ Đọc thông tin từ ảnh**
+   (model đọc ảnh trả JSON `{name, theme, accent}`, tự điền vào 3 ô; sửa tay được).
+2. Tuỳ chọn: gắn **ảnh mẫu bố cục** cho từng ảnh (5 ô số dưới panel) — khi có ảnh mẫu,
+   prompt tự ghép thêm đoạn preamble và gửi 2 ảnh theo đúng thứ tự [ảnh main, ảnh mẫu].
+3. Bấm **▶ Tạo 5 ảnh (Pro)** — chạy song song (mặc định 3 request, đổi trong Cài đặt).
+   Mỗi ảnh độc lập: ảnh lỗi không chặn ảnh khác. Prompt thật lưu ở
+   `output/prompts_used/<SKU>_0X_pro.txt`, manifest ghi `mode: pro`.
+
+5 prompt Pro (lifestyle / kích thước 6–24" / chất lượng / cách trưng bày / quà tặng)
+nằm trong `pro_prompts.py`, placeholder `[NAME]`, `[THEME]`, `[ACCENT]`.
+Nếu prompt còn placeholder sót lại, tool báo lỗi và **không** gọi API.
+
+Cài đặt thêm cho Pro: **Model đọc ảnh** (mặc định `gemini-2.5-flash`) và
+**Số request song song** (1–5).
 
 Chuyển chế độ bằng nút gạt trên header, đổi được cả khi đang chạy (ảnh kế tiếp
 sẽ theo chế độ mới).
