@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -285,6 +286,14 @@ class App(tk.Tk):
         self._btn(row, "＋  Thêm ảnh", self._add_files, primary=True).pack(
             side="left")
         self._btn(row, "－  Xoá", self._remove_selected, danger=True).pack(
+            side="left", padx=8)
+
+        # hàng 2: làm lại / chọn lại danh sách
+        row2 = tk.Frame(inner, bg=PANEL)
+        row2.pack(fill="x", pady=(0, 12))
+        self.btn_regen = self._btn(row2, "↺  Gen lại từ đầu", self._regen_selected)
+        self.btn_regen.pack(side="left")
+        self._btn(row2, "↻  Chọn lại ảnh", self._reselect_files).pack(
             side="left", padx=8)
 
         style = ttk.Style(self)
@@ -1033,6 +1042,86 @@ class App(tk.Tk):
         for sku in self.tree.selection():
             self.tree.delete(sku)
             self.items = [it for it in self.items if it["sku"] != sku]
+
+    def _regen_selected(self):
+        """Gen lại từ đầu cho ảnh đang chọn: dời ảnh cũ vào _old_<time>/,
+        đưa trạng thái về 0/5 để lần Bắt đầu tới gen lại đủ 5 góc."""
+        if self.running:
+            messagebox.showwarning("Đang chạy", "Bấm ■ Dừng rồi hãy làm lại.")
+            return
+        sel = list(self.tree.selection())
+        if not sel:
+            messagebox.showwarning("Chưa chọn ảnh",
+                                   "Chọn 1 (hoặc nhiều) ảnh main trong danh "
+                                   "sách rồi bấm Gen lại từ đầu.")
+            return
+        if not messagebox.askyesno(
+                "Gen lại từ đầu",
+                f"Gen lại 5 ảnh cho {len(sel)} ảnh main?\n\n"
+                "Ảnh cũ trong thư mục output sẽ được dời vào "
+                "_old_<thời gian>/ (không mất), rồi tool gen lại từ góc 01."):
+            return
+
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        moved = 0
+        for sku in sel:
+            item = self._find(sku)
+            if not item:
+                continue
+            sku_dir = os.path.join(self.settings["out_dir"], sku)
+            if os.path.isdir(sku_dir):
+                old_dir = os.path.join(sku_dir, f"_old_{ts}")
+                for name in os.listdir(sku_dir):
+                    p = os.path.join(sku_dir, name)
+                    if not os.path.isfile(p) or not name.lower().endswith(".png"):
+                        continue
+                    os.makedirs(old_dir, exist_ok=True)
+                    try:
+                        shutil.move(p, os.path.join(old_dir, name))
+                        moved += 1
+                    except OSError as exc:  # noqa: BLE001
+                        self._log(f"[{sku}] không dời được {name}: {exc}", "warn")
+            item["status"] = [0] * 5
+            item["done"] = 0
+            self.gallery.pop(sku, None)
+            self.tree.set(sku, "done", "0/5")
+            self._log(f"[{sku}] đã đặt lại 0/5 — lần chạy tới gen lại từ đầu")
+
+        if self.current_item and self.current_item["sku"] in sel:
+            self.active_angle = None
+            self._refresh_gallery(self.current_item)
+            self.preview.configure(image="")
+            self.preview_sub.configure(text="chưa có ảnh")
+            self.empty_state.place(relx=0.5, rely=0.5, anchor="center")
+            self._paint_tabs()
+        self._log(f"Đã dời {moved} ảnh cũ vào _old_{ts}/. Bấm ▶ Bắt đầu để gen lại.",
+                  "ok")
+
+    def _reselect_files(self):
+        """Xoá danh sách hiện tại rồi chọn lại ảnh main từ đầu."""
+        if self.running:
+            messagebox.showwarning("Đang chạy", "Bấm ■ Dừng rồi hãy chọn lại.")
+            return
+        if self.items and not messagebox.askyesno(
+                "Chọn lại ảnh main",
+                "Bỏ toàn bộ danh sách hiện tại và chọn lại ảnh main?\n\n"
+                "Ảnh đã gen trong thư mục output vẫn được giữ nguyên."):
+            return
+        for it in list(self.items):
+            self.tree.delete(it["sku"])
+        self.items = []
+        self.gallery = {}
+        self.current_item = None
+        self.active_angle = None
+        self.name_var.set("")
+        for key in ("pro_name", "pro_theme", "pro_accent"):
+            getattr(self, key + "_var").set("")
+        self.preview.configure(image="")
+        self.preview_sub.configure(text="chưa có ảnh")
+        self.empty_state.place(relx=0.5, rely=0.5, anchor="center")
+        self._paint_tabs()
+        self._log("Đã xoá danh sách — chọn lại ảnh main.")
+        self._add_files()
 
     def _paint_chips(self, item):
         """Tương thích ngược — giờ hiển thị qua _paint_tabs/gallery."""
