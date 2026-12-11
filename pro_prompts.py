@@ -9,6 +9,13 @@ Return only the JSON object, with no other text."""
 
 PREAMBLE = """I attach two images. IMAGE 1 is the product reference: the only source for how the sign looks. IMAGE 2 is a layout and style reference only: copy its composition, camera angle, scene arrangement and graphic layout, but replace its sign completely with the exact product from IMAGE 1. Do not copy any sign, name, text, size number, badge, logo or brand from IMAGE 2. Use only the text written in this prompt."""
 
+# Ràng buộc khung hình dùng chung: thiếu dòng này model dễ bố cục ngang kiểu
+# poster rồi nhồi vào canvas vuông -> ảnh trông bị bè/kéo ngang.
+_SQUARE = ("Square 1:1 canvas, and the composition fills it edge to edge in a "
+           "balanced way. Never stretch, squeeze or anamorphically scale any "
+           "photo or graphic: every inset keeps its natural proportions, with "
+           "even margins, nothing cropped and nothing distorted.")
+
 _LOCK = ('Use the attached reference photo as the exact product. Reproduce this '
          'personalized wooden name sign exactly: identical silhouette and outer '
          'contour, light birch plywood with visible grain, laser-cut edges, two '
@@ -48,14 +55,16 @@ The only text is the headline, "10mm" and the four labels, copied exactly. No pe
 
 _P4 = _LOCK + """
 Graphic style: warm cream and peach tones; bold, friendly, rounded dark-brown headline at the top with a short warm-yellow underline stroke and 3-4 small spark marks; cream label pills with rounded corners and dark-brown text; accent color [ACCENT].
-Layout: headline at top: "3 Ways to Display".
-Hero: the whole sign hanging on a bedroom wall by a natural jute twine loop from a small wall hook, with a bed, a plant and a shelf softly visible around it.
-Bottom: three equal rounded-square inset photos of the SAME sign, each with a pill label underneath:
-1) jute twine hanging detail -> "Jute Twine"
-2) the back of the sign with a simple metal sawtooth picture hanger -> "Hanger"
-3) the sign standing upright on a shelf or desk -> "Standing"
-Under them a wide rounded banner: "3 Ways to Display: Jute Twine, Hanger, or Standing".
-"""
+Vertical layout, stacked top to bottom inside one square frame, in four zones that never overlap. No side-by-side poster, no wide banner layout.
+1) HEADLINE (top, full width): "3 Ways to Display".
+2) HERO (about half of the height, full width): the whole sign hanging on a bedroom wall by a natural jute twine loop from a small wall hook, photographed straight on, with a bed, a plant and a shelf softly visible around it. The sign is centered and fully visible.
+3) THREE INSETS (one single row of three equal rounded squares, same size, same height): the SAME sign shown as
+   a) jute twine hanging detail -> pill label "Jute Twine"
+   b) the back of the sign with a simple metal sawtooth picture hanger -> pill label "Hanger"
+   c) the sign standing upright on a shelf or desk -> pill label "Standing"
+4) BOTTOM BANNER (full width, one line of text): "3 Ways to Display: Jute Twine, Hanger, or Standing".
+Keep every photo inside its zone at its natural proportions; do not stretch the insets or the banner horizontally to fill the width.
+""" + _SQUARE
 
 
 _P5 = _LOCK + """
