@@ -51,8 +51,6 @@ DEFAULTS = {
     "tp_mode": "auto",
     "tp_send_ref": False,
     "read_model": "gemini-3.8-flash",
-    # chế độ Pro: kết quả đọc ảnh + ảnh mẫu bố cục từng góc
-    "pro_name": "", "pro_theme": "", "pro_accent": "",
 }
 
 MODELS = {
@@ -129,6 +127,7 @@ class App(tk.Tk):
 
         self._build()
         self._pump()
+        self._apply_edit_lock()   # mặc định các ô chỉ đọc cho đến khi tick
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ---------- cầu nối thread an toàn ----------
@@ -326,6 +325,16 @@ class App(tk.Tk):
         tk.Label(form, text="Dùng cho tiêu đề & chữ trên ảnh gen ra",
                  bg=PANEL, fg=DIM, font=(FONT, 8)).pack(anchor="w", pady=(6, 0))
 
+        # tick để mở khoá sửa tay (mặc định khoá: tool tự đọc tự điền)
+        self.edit_var = tk.BooleanVar(value=False)
+        check = tk.Checkbutton(form, text="Cho sửa tay", variable=self.edit_var,
+                               command=self._apply_edit_lock, bg=PANEL, fg=MUTED,
+                               activebackground=PANEL, activeforeground=TEXT,
+                               selectcolor=PANEL2, relief="flat", bd=0,
+                               highlightthickness=0, cursor="hand2",
+                               font=(FONT, 8))
+        check.pack(anchor="w", pady=(6, 0))
+
         self._build_pro_panel(side)
 
     # ---------- panel chế độ Pro ----------
@@ -347,16 +356,53 @@ class App(tk.Tk):
                 ("pro_accent", "MÀU NHẤN", "vd: soft pink")):
             tk.Label(inner, text=label, bg=PANEL, fg=MUTED,
                      font=(FONT, 8, "bold")).pack(anchor="w", pady=(6, 4))
-            var = tk.StringVar(value=self.settings.get(key, ""))
+            var = tk.StringVar(value="")
             entry = RoundedEntry(inner, textvariable=var, height=34)
             entry.pack(fill="x")
             setattr(self, key + "_var", var)
+            setattr(self, key + "_entry", entry)
             tk.Label(inner, text=hint, bg=PANEL, fg=DIM,
                      font=(FONT, 7)).pack(anchor="w", pady=(3, 0))
 
-        tk.Label(inner, text="ẢNH MẪU BỐ CỤC (tuỳ chọn)", bg=PANEL, fg=MUTED,
-                 font=(FONT, 8, "bold")).pack(anchor="w", pady=(12, 6))
+        self._bind_pro_vars()
+
+        ref_head = tk.Frame(inner, bg=PANEL)
+        ref_head.pack(fill="x", pady=(12, 6))
+        tk.Label(ref_head, text="ẢNH MẪU BỐ CỤC (tuỳ chọn)", bg=PANEL, fg=MUTED,
+                 font=(FONT, 8, "bold")).pack(side="left")
+        self.ref_clear_all = tk.Label(ref_head, text="xoá hết", bg=PANEL, fg=DIM,
+                                      font=(FONT, 8), cursor="hand2")
+        self.ref_clear_all.pack(side="right")
+        self.ref_clear_all.bind("<Button-1>", lambda e: self._pro_clear_all_refs())
         self._pro_refs_row(inner)
+        tk.Label(inner, text="Trái: chọn/đổi ảnh · Phải: xoá ô", bg=PANEL,
+                 fg=DIM, font=(FONT, 7)).pack(anchor="w", pady=(4, 0))
+
+    def _bind_pro_vars(self):
+        """Ghi mỗi lần sửa 3 ô vào đúng ảnh đang chọn (không lưu vào settings)."""
+        for key in ("pro_name", "pro_theme", "pro_accent"):
+            getattr(self, key + "_var").trace_add(
+                "write", lambda *_, k=key: self._pro_field_changed(k))
+
+    def _pro_field_changed(self, key):
+        item = self.current_item
+        if not item:
+            return
+        val = getattr(self, key + "_var").get().strip()
+        item.setdefault("pro", {})[key[4:]] = val
+
+    def _load_pro_fields(self, item):
+        """Nạp 3 ô Pro theo ảnh đang chọn; ảnh mới thêm luôn trống."""
+        pro = item.get("pro") or {}
+        for key in ("pro_name", "pro_theme", "pro_accent"):
+            getattr(self, key + "_var").set(pro.get(key[4:], ""))
+
+    def _apply_edit_lock(self):
+        """Tick 'Cho sửa tay' -> mở khoá các ô; bỏ tick -> chỉ đọc."""
+        state = "normal" if self.edit_var.get() else "readonly"
+        self.name_entry.configure(state=state)
+        for key in ("pro_name", "pro_theme", "pro_accent"):
+            getattr(self, key + "_entry").configure(state=state)
 
     def _pro_refs_row(self, inner):
         row = tk.Frame(inner, bg=PANEL)
@@ -366,11 +412,23 @@ class App(tk.Tk):
             row.columnconfigure(i, weight=1, uniform="pr")
             cell = RoundedCard(row, radius=8, fill=PANEL2, pad=4, stretch=False)
             cell.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0), sticky="ew")
-            lbl = tk.Label(cell.inner, text=angle["id"], bg=PANEL2, fg=MUTED,
-                           font=(FONT, 8), height=2)
+
+            bar = tk.Frame(cell.inner, bg=PANEL2)
+            bar.pack(fill="x")
+            tk.Label(bar, text=angle["id"], bg=PANEL2, fg=DIM,
+                     font=(FONT, 7)).pack(side="left", padx=(2, 0))
+            x = tk.Label(bar, text="✕", bg=PANEL2, fg=DIM, font=(FONT, 7),
+                         cursor="hand2")
+            x.pack(side="right", padx=(0, 2))
+            x.bind("<Button-1>", lambda e, idx=i: self._pro_clear_ref(idx))
+
+            lbl = tk.Label(cell.inner, text="+", bg=PANEL2, fg=DIM,
+                           font=(FONT, 10), height=1)
             lbl.pack(fill="both", expand=True)
             for w in (cell, cell.cv, cell.inner, lbl):
                 w.bind("<Button-1>", lambda e, idx=i: self._pro_pick_ref(idx))
+                w.bind("<Button-3>", lambda e, idx=i: self._pro_clear_ref(idx))
+            self.pro_ref_labels[i] = lbl
             self.pro_ref_labels[i] = lbl
 
 
@@ -829,7 +887,9 @@ class App(tk.Tk):
             while not self.stopping:
                 attempt += 1
                 repair = self.repair_text if attempt > 1 else ""
-                prompt = prompts.build_prompt(item["name"], angle, repair)
+                shown = (item["name"] or core.name_from_filename(item["path"])
+                         or item["sku"])
+                prompt = prompts.build_prompt(shown, angle, repair)
                 self._log(f"[{item['sku']}] gen {angle['id']} lần {attempt} "
                           f"({api.LAST_MODE or self.settings['provider']})")
                 try:
@@ -921,9 +981,10 @@ class App(tk.Tk):
             if any(it["sku"] == sku for it in self.items):
                 self._log(f"Bỏ qua vì trùng SKU: {sku}", "warn")
                 continue
-            name = core.name_from_filename(path)
+            name = ""      # để trống: tool tự đọc từ ảnh, hoặc tick "Cho sửa tay"
             item = {"path": path, "sku": sku, "name": name, "png": None,
-                    "status": [0] * 5, "done": 0}
+                    "status": [0] * 5, "done": 0,
+                    "pro": {"name": "", "theme": "", "accent": ""}}
             self.items.append(item)
             self.tree.insert("", "end", iid=sku, values=(sku, name, "0/5"))
         if files:
@@ -944,6 +1005,7 @@ class App(tk.Tk):
             return
         self.current_item = item
         self.name_var.set(item["name"])
+        self._load_pro_fields(item)
         # chuyển sang xem ảnh đầu tiên đã có của SKU này
         self.active_angle = next(
             (i for i in range(5) if i in self.gallery.get(item["sku"], {})), None)
@@ -1209,6 +1271,7 @@ class App(tk.Tk):
 
     # ---------- chế độ Pro ----------
     def _pro_pick_ref(self, idx):
+        """Chọn hoặc đổi ảnh mẫu bố cục cho 1 góc."""
         path = filedialog.askopenfilename(
             title=f"Ảnh mẫu bố cục cho ảnh {idx + 1}",
             filetypes=[("Ảnh", "*.png *.jpg *.jpeg *.webp")])
@@ -1219,13 +1282,27 @@ class App(tk.Tk):
         try:
             with Image.open(path) as im:
                 im = im.convert("RGB")
-                im.thumbnail((52, 34), Image.LANCZOS)
+                im.thumbnail((52, 30), Image.LANCZOS)
                 photo = ImageTk.PhotoImage(im)
             self.big.append(photo)
-            lbl.configure(image=photo, text="", height=2)
+            lbl.configure(image=photo, text="", height=1, fg=OK)
         except Exception:  # noqa: BLE001
-            lbl.configure(text="✓", fg=OK)
-        self._log(f"[Pro] đã gắn ảnh mẫu cho ảnh {idx + 1}")
+            lbl.configure(image="", text="✓", fg=OK)
+        self._log(f"[Pro] ảnh mẫu {idx + 1}: {os.path.basename(path)}")
+
+    def _pro_clear_ref(self, idx):
+        """Xoá ảnh mẫu của 1 góc (bấm ✕ hoặc chuột phải)."""
+        if idx not in self.pro_refs:
+            return
+        self.pro_refs.pop(idx, None)
+        lbl = self.pro_ref_labels[idx]
+        lbl.configure(image="", text="+", fg=DIM)
+        self._log(f"[Pro] đã xoá ảnh mẫu {idx + 1}")
+
+    def _pro_clear_all_refs(self):
+        for idx in list(self.pro_refs):
+            self._pro_clear_ref(idx)
+        self.pro_refs.clear()
 
     def _pro_generate(self):
         """Bấm Bắt đầu ở chế độ Pro: tự đọc ảnh (nếu cần) rồi gen 5 ảnh."""
@@ -1241,10 +1318,11 @@ class App(tk.Tk):
         self.btn_start.configure(state="disabled")
         self.btn_stop.configure(state="normal")
         self._log(f"[Pro] bắt đầu cho {item['sku']}", "ok")
-        # đọc giá trị 3 ô ở main thread rồi truyền vào worker (Tk không thread-safe)
-        prefill = (self.pro_name_var.get().strip(),
-                   self.pro_theme_var.get().strip(),
-                   self.pro_accent_var.get().strip())
+        # lấy thông tin của đúng ảnh này (mỗi ảnh có bộ giá trị riêng)
+        pro = item.get("pro") or {}
+        prefill = (pro.get("name", "").strip(),
+                   pro.get("theme", "").strip(),
+                   pro.get("accent", "").strip())
         threading.Thread(target=self._pro_auto_run, args=(item, prefill),
                          daemon=True).start()
 
@@ -1272,16 +1350,16 @@ class App(tk.Tk):
                                        data["accent"])
 
                 def apply():
-                    self.pro_name_var.set(name)
-                    self.pro_theme_var.set(theme)
-                    self.pro_accent_var.set(accent)
-                    for k, v in (("pro_name", name), ("pro_theme", theme),
-                                 ("pro_accent", accent)):
-                        self.settings[k] = v
-                    self._save_settings()
-                    self.name_var.set(name)
+                    # lưu kết quả đọc vào đúng ảnh này (không ghi settings)
+                    item.setdefault("pro", {}).update(
+                        {"name": name, "theme": theme, "accent": accent})
                     item["name"] = name
                     self.tree.set(item["sku"], "name", name)
+                    if self.current_item is item:
+                        self.pro_name_var.set(name)
+                        self.pro_theme_var.set(theme)
+                        self.pro_accent_var.set(accent)
+                        self.name_var.set(name)
                 self.post(apply)
                 self._log(f"[Pro] đọc được: {name} · {theme} · {accent}", "ok")
             else:
@@ -1291,10 +1369,14 @@ class App(tk.Tk):
                               "đặt bấm “⟳ Lấy model từ API key” rồi chọn model "
                               "chữ mới nhất (vd gemini-flash-latest).", "warn")
                 if not (name and theme and accent):
-                    self.post(lambda: messagebox.showwarning(
-                        "Không đọc được thông tin",
-                        f"{err}\n\nNhập tay Tên / Chủ đề / Màu nhấn trong panel "
-                        "CHẾ ĐỘ PRO rồi bấm Bắt đầu lại."))
+                    def unlock_ask():
+                        self.edit_var.set(True)
+                        self._apply_edit_lock()
+                        messagebox.showwarning(
+                            "Không đọc được thông tin",
+                            f"{err}\n\nĐã mở khoá các ô — nhập tay Tên / Chủ đề "
+                            "/ Màu nhấn rồi bấm Bắt đầu lại.")
+                    self.post(unlock_ask)
                     self.post(lambda: self._set_status("sẵn sàng"))
                     self._log("[Pro] cần nhập tay 3 ô rồi chạy lại.", "err")
                     self._pro_done()

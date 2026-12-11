@@ -176,7 +176,7 @@ class RoundedEntry(tk.Frame):
         self.entry = tk.Entry(self.cv, bd=0, relief="flat", bg=fill, fg=TEXT,
                               insertbackground=TEXT, font=(F, font_size),
                               textvariable=textvariable, show=show,
-                              highlightthickness=0)
+                              readonlybackground=fill, highlightthickness=0)
         self._win = self.cv.create_window(12, height / 2, anchor="w",
                                           window=self.entry)
         self._focused = False

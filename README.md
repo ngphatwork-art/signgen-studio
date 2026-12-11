@@ -34,11 +34,14 @@ Double-click `build_exe.bat` (cần Python + pip). Kết quả: `dist\SignGenStu
 1. Chọn ảnh main trong danh sách → bấm **▶ Bắt đầu**.
    Tool **tự đọc** Tên / Chủ đề / Màu nhấn từ ảnh (model vision trả JSON
    `{name, theme, accent}`) rồi gen luôn 5 ảnh — không cần bấm thêm bước nào.
-   3 ô TÊN / CHỦ ĐỀ / MÀU NHẤN để trống = tự đọc hoàn toàn; điền sẵn thì tool
-   dùng đúng giá trị đó và bỏ qua bước đọc.
-2. Tuỳ chọn: gắn **ảnh mẫu bố cục** cho từng ảnh (5 ô số dưới panel) — khi có ảnh mẫu,
+2. Mỗi ảnh có bộ Tên / Chủ đề / Màu nhấn **riêng**, **mới thêm luôn để trống**
+   (không dính dữ liệu của ảnh trước). Mặc định các ô ở trạng thái **chỉ đọc**;
+   tick **Cho sửa tay** ở card ẢNH MAIN nếu muốn sửa/ghi đè trước khi gen.
+   Nếu đọc ảnh thất bại, tool tự mở khoá các ô để bạn nhập tay.
+3. Tuỳ chọn: gắn **ảnh mẫu bố cục** cho từng ảnh (5 ô số dưới panel) — khi có ảnh mẫu,
    prompt tự ghép thêm đoạn preamble và gửi 2 ảnh theo đúng thứ tự [ảnh main, ảnh mẫu].
-3. Chạy song song (mặc định 3 request, đổi trong Cài đặt).
+   **Chuột trái** = chọn/đổi ảnh · **✕ hoặc chuột phải** = xoá ô · **xoá hết** = bỏ tất cả.
+4. Chạy song song (mặc định 3 request, đổi trong Cài đặt).
    Mỗi ảnh độc lập: ảnh lỗi không chặn ảnh khác. Prompt thật lưu ở
    `output/prompts_used/<SKU>_0X_pro.txt`, manifest ghi `mode: pro`.
 
