@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 MAX_INPUT_SIDE = 2048
 ANGLE_NAMES = ["01_personalization", "02_size_fit", "03_craftsmanship",
@@ -83,3 +83,19 @@ def thumbnail(png_bytes, size=(520, 520)):
         img = img.convert("RGB")
         img.thumbnail(size, Image.LANCZOS)
         return img.copy()
+
+
+def rounded_thumbnail(png_bytes, size=(520, 520), radius=12):
+    """Như thumbnail nhưng bo góc (RGBA) — preview/thumbnail trông liền khối."""
+    with Image.open(io.BytesIO(png_bytes)) as raw:
+        img = raw.convert("RGB")
+        img.thumbnail(size, Image.LANCZOS)
+        img = img.copy()
+
+    w, h = img.size
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1),
+                                           radius=radius, fill=255)
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.paste(img, (0, 0), mask)
+    return out

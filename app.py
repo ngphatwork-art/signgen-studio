@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """SignGen Studio - GUI gen 5 ảnh listing từ 1 ảnh main (OpenAI / Gemini / relay)."""
 import json
 import os
@@ -15,6 +15,11 @@ import api
 import core
 import pro_prompts
 import prompts
+from app_theme import (ACCENT, ACCENT_DK, ACCENT_SOFT, BG, DANGER_BG, DIM, ERR,
+                       FONT, LINE, LINE_SOFT, MUTED, OK, PANEL, PANEL2, PANEL3,
+                       R_CARD, R_INPUT, TEXT, WARN)
+import ui_kit
+from ui_kit import RoundedButton, RoundedCard, RoundedEntry, ScrollColumn
 
 # Bật DPI awareness trước khi tạo cửa sổ: nếu không, Windows 125%/150% sẽ
 # phóng to font mà không phóng to layout -> chữ bị cắt, control tràn ra ngoài.
@@ -31,22 +36,6 @@ if sys.platform == "win32":
 BASE = (os.path.dirname(sys.executable) if getattr(sys, "frozen", False)
         else os.path.dirname(os.path.abspath(__file__)))
 SETTINGS_FILE = os.path.join(BASE, "settings.json")
-
-
-# ---- Studio dark theme (obsidian) ----
-BG = "#0F1117"        # canvas
-PANEL = "#161A23"     # elevated card
-PANEL2 = "#1D2230"    # inset / inputs
-LINE = "#262C3A"      # 1px border
-TEXT = "#F3F4F6"      # primary text
-MUTED = "#9CA3AF"     # secondary text
-ACCENT = "#7C6CFF"    # indigo/violet primary
-ACCENT_DK = "#654FF0" # accent hover
-OK = "#34D399"
-WARN = "#FBBF24"
-ERR = "#F87171"
-DANGER_BG = "#3A1D24"
-FONT = "Segoe UI"
 
 
 DEFAULTS = {
@@ -178,50 +167,21 @@ class App(tk.Tk):
             json.dump(self.settings, f, ensure_ascii=False, indent=2)
 
     def _btn(self, parent, text, cmd, primary=False, width=None, danger=False):
-        """Nút phẳng bo góc: primary = accent đặc, danger = nền đỏ mờ, còn lại = viền."""
-        if primary:
-            bg, fg, hover = ACCENT, "#FFFFFF", ACCENT_DK
-        elif danger:
-            bg, fg, hover = DANGER_BG, "#FFB4B4", "#4A2430"
-        else:
-            bg, fg, hover = PANEL2, TEXT, "#28303F"
-        b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
-                      activebackground=hover, activeforeground=fg,
-                      relief="flat", bd=0, highlightthickness=1,
-                      highlightbackground=LINE if not primary else ACCENT,
-                      highlightcolor=hover, cursor="hand2",
-                      font=(FONT, 10, "bold" if primary else "normal"),
-                      padx=16, pady=8)
-        if width:
-            b.configure(width=width)
-        b.bind("<Enter>", lambda e: b.configure(bg=hover))
-        b.bind("<Leave>", lambda e: b.configure(bg=bg))
-        return b
+        """Nút bo góc: chuyển tham số cũ sang ui_kit."""
+        variant = ("primary" if primary
+                   else "danger" if danger else "secondary")
+        return RoundedButton(parent, text, cmd, variant=variant, radius=10,
+                             height=38)
 
-    def _card(self, parent, title, right_text=None):
-        """Card nền sáng hơn canvas, viền 1px, tiêu đề nhỏ chữ hoa."""
-        wrap = tk.Frame(parent, bg=PANEL, highlightbackground=LINE,
-                        highlightthickness=1)
-        head = tk.Frame(wrap, bg=PANEL)
-        head.pack(fill="x", padx=16, pady=(14, 10))
-        tk.Label(head, text=title, bg=PANEL, fg=MUTED,
-                 font=(FONT, 9, "bold")).pack(side="left")
-        if right_text:
-            tk.Label(head, text=right_text, bg=PANEL, fg=MUTED,
-                     font=(FONT, 8)).pack(side="right")
-        inner = tk.Frame(wrap, bg=PANEL)
-        inner.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-        wrap.inner = inner
-        wrap.head = head
-        return wrap
+    def _card(self, parent, title, right_text=None, stretch=True):
+        """Card bo góc dùng ui_kit.RoundedCard."""
+        return RoundedCard(parent, title=title, right_text=right_text,
+                           radius=R_CARD, stretch=stretch)
 
     def _field(self, parent, width=30, show=None):
-        """Ô nhập liệu tối, viền mảnh, focus đổi màu accent."""
-        e = tk.Entry(parent, bg=PANEL2, fg=TEXT, insertbackground=TEXT,
-                     relief="flat", bd=0, highlightthickness=1,
-                     highlightbackground=LINE, highlightcolor=ACCENT,
-                     font=(FONT, 10), width=width, show=show)
-        return e
+        """Ô nhập bo góc dùng ui_kit.RoundedEntry (width bỏ qua, fill theo layout)."""
+        return RoundedEntry(parent, show=show)
+
 
 
 
@@ -242,45 +202,44 @@ class App(tk.Tk):
 
 
     def _build_header(self):
-        head = tk.Frame(self, bg=PANEL, height=68)
+        head = tk.Frame(self, bg=PANEL, height=66)
         head.pack(fill="x")
         head.pack_propagate(False)
-        tk.Frame(self, bg=LINE, height=1).pack(fill="x")
+        tk.Frame(self, bg=LINE_SOFT, height=1).pack(fill="x")
 
-        # --- trái: logo + tên + badge ---
+        # --- trái: logo tròn + tên + pill badge ---
         left = tk.Frame(head, bg=PANEL)
         left.pack(side="left", padx=(20, 0))
 
-        logo = tk.Canvas(left, width=30, height=30, bg=PANEL,
+        logo = tk.Canvas(left, width=32, height=32, bg=PANEL,
                          highlightthickness=0)
-        logo.pack(side="left", pady=19)
-        logo.create_oval(2, 2, 28, 28, fill=ACCENT, outline="")
-        logo.create_text(15, 15, text="◆", fill="#FFFFFF",
-                         font=(FONT, 11, "bold"))
+        logo.pack(side="left", pady=17)
+        ui_kit.round_rect(logo, 2, 2, 30, 30, 10, fill=ACCENT, outline="")
+        logo.create_text(16, 16, text="◆", fill="#FFFFFF",
+                         font=(FONT, 10, "bold"))
 
         tk.Label(left, text="SignGen Studio", bg=PANEL, fg=TEXT,
-                 font=(FONT, 15, "bold")).pack(side="left", padx=(10, 10))
+                 font=(FONT, 15, "bold")).pack(side="left", padx=(12, 10))
 
-        badge = tk.Frame(left, bg=PANEL2, highlightbackground=LINE,
-                         highlightthickness=1)
-        badge.pack(side="left", pady=22)
-        tk.Label(badge, text="5 góc / ảnh main", bg=PANEL2, fg=MUTED,
-                 font=(FONT, 8)).pack(padx=9, pady=3)
+        pill = tk.Frame(left, bg=PANEL2, highlightbackground=LINE_SOFT,
+                        highlightthickness=1)
+        pill.pack(side="left", pady=21)
+        tk.Label(pill, text="5 góc / ảnh main", bg=PANEL2, fg=MUTED,
+                 font=(FONT, 8), padx=10, pady=4).pack()
 
-        # --- phải: actions + chế độ ---
+        # --- phải: nút hành động + segmented pill ---
         self.btn_start = self._btn(head, "▶   Bắt đầu", self._start, primary=True)
-        self.btn_start.pack(side="right", padx=(0, 20), pady=18)
+        self.btn_start.pack(side="right", padx=(0, 20), pady=14)
         self.btn_stop = self._btn(head, "■   Dừng", self._stop)
-        self.btn_stop.pack(side="right", pady=18)
+        self.btn_stop.pack(side="right", pady=14)
         self.btn_stop.configure(state="disabled")
 
         self._btn(head, "⚙   Cài đặt", self._open_settings).pack(
-            side="right", padx=(0, 8), pady=18)
+            side="right", padx=(0, 10), pady=14)
 
-        # segmented control
-        seg = tk.Frame(head, bg=PANEL2, highlightbackground=LINE,
+        seg = tk.Frame(head, bg=PANEL2, highlightbackground=LINE_SOFT,
                        highlightthickness=1)
-        seg.pack(side="right", padx=(0, 16), pady=18)
+        seg.pack(side="right", padx=(0, 14), pady=14)
         self.mode_btns = {}
         for value, label in (("auto", "Tự động"), ("manual", "Thủ công"),
                              ("pro", "Pro")):
@@ -289,9 +248,9 @@ class App(tk.Tk):
                                selectcolor=ACCENT, activebackground=ACCENT,
                                activeforeground="#FFFFFF", relief="flat", bd=0,
                                highlightthickness=0, cursor="hand2",
-                               font=(FONT, 10, "bold"), padx=18, pady=6,
+                               font=(FONT, 10, "bold"), padx=18, pady=7,
                                command=self._mode_changed)
-            b.pack(side="left", padx=3, pady=3)
+            b.pack(side="left", padx=3, pady=4)
             self.mode_btns[value] = b
         self._mode_changed()
 
@@ -305,108 +264,99 @@ class App(tk.Tk):
         # panel Pro chỉ hiện ở chế độ Pro
         if hasattr(self, "pro_card"):
             if self.pro_mode:
-                self.pro_card.pack(fill="both", expand=True, pady=(14, 0))
+                self.pro_card.pack(fill="x", pady=(0, 14))
             else:
                 self.pro_card.pack_forget()
 
 
     # ---------- sidebar ----------
     def _build_sidebar(self, parent):
-        side = tk.Frame(parent, bg=BG, width=320)
-        side.grid(row=0, column=0, sticky="nsw", padx=(0, 14))
-        side.grid_propagate(False)
+        # cột trái cuộn được: card PRO dài bao nhiêu cũng không bị cắt đáy
+        col = ScrollColumn(parent, width=356, bg=BG)
+        col.grid(row=0, column=0, sticky="nsw", padx=(0, 16))
+        side = col.content
+        self.side_scroll = col
 
-        card = self._card(side, "ẢNH MAIN")
-        card.pack(fill="both", expand=True)
+        card = self._card(side, "ẢNH MAIN", stretch=False)
+        card.pack(fill="x", pady=(0, 14))
         inner = card.inner
 
-        # grid: hàng 0 = nút, hàng 1 = bảng (co giãn), hàng 2 = ô tên (luôn hiện)
-        inner.rowconfigure(1, weight=1)
-        inner.columnconfigure(0, weight=1)
-
         row = tk.Frame(inner, bg=PANEL)
-        row.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        self._btn(row, "＋  Thêm ảnh", self._add_files, primary=True).pack(side="left")
+        row.pack(fill="x", pady=(0, 12))
+        self._btn(row, "＋  Thêm ảnh", self._add_files, primary=True).pack(
+            side="left")
         self._btn(row, "－  Xoá", self._remove_selected, danger=True).pack(
             side="left", padx=8)
 
         style = ttk.Style(self)
         style.configure("Main.Treeview", background=PANEL2, fieldbackground=PANEL2,
-                        foreground=TEXT, rowheight=32, borderwidth=0,
+                        foreground=TEXT, rowheight=34, borderwidth=0,
                         font=(FONT, 10))
-        style.configure("Main.Treeview.Heading", background=PANEL, foreground=MUTED,
-                        relief="flat", font=(FONT, 8, "bold"), padding=(8, 6))
+        style.configure("Main.Treeview.Heading", background=PANEL2,
+                        foreground=MUTED, relief="flat",
+                        font=(FONT, 8, "bold"), padding=(10, 8))
         style.map("Main.Treeview", background=[("selected", ACCENT)],
                   foreground=[("selected", "#FFFFFF")])
-        style.layout("Main.Treeview", [("Main.Treeview.treearea", {"sticky": "nswe"})])
+        style.layout("Main.Treeview",
+                     [("Main.Treeview.treearea", {"sticky": "nswe"})])
 
-        wrap = tk.Frame(inner, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
-        wrap.grid(row=1, column=0, sticky="nsew")
-        wrap.rowconfigure(0, weight=1)
-        wrap.columnconfigure(0, weight=1)
-
+        wrap = tk.Frame(inner, bg=PANEL2)
+        wrap.pack(fill="x")
         self.tree = ttk.Treeview(wrap, columns=("sku", "name", "done"),
-                                 show="headings", style="Main.Treeview", height=8)
-        for col, title, width, anchor in (("sku", "SKU", 165, "w"),
-                                          ("name", "TÊN", 95, "w"),
+                                 show="headings", style="Main.Treeview",
+                                 height=6)
+        for col, title, width, anchor in (("sku", "SKU", 170, "w"),
+                                          ("name", "TÊN", 100, "w"),
                                           ("done", "ẢNH", 60, "center")):
             self.tree.heading(col, text=title)
             self.tree.column(col, width=width, anchor=anchor)
-        self.tree.grid(row=0, column=0, sticky="nsew")
+        self.tree.pack(fill="x")
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
 
-        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
-        sb.grid(row=0, column=1, sticky="ns")
-        self.tree.configure(yscrollcommand=sb.set)
-
-        # ô tên — luôn hiển thị, không bị bảng đẩy ra ngoài
+        # ô tên
         form = tk.Frame(inner, bg=PANEL)
-        form.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        form.pack(fill="x", pady=(14, 0))
         tk.Label(form, text="TÊN TRÊN BIỂN", bg=PANEL, fg=MUTED,
                  font=(FONT, 8, "bold")).pack(anchor="w", pady=(0, 6))
         self.name_var = tk.StringVar()
-        self.name_entry = self._field(form, width=30)
-        self.name_entry.configure(textvariable=self.name_var, font=(FONT, 12))
-        self.name_entry.pack(fill="x", ipady=7)
-        self.name_entry.bind("<KeyRelease>", self._name_changed)
+        self.name_entry = RoundedEntry(form, textvariable=self.name_var,
+                                       height=38, font_size=11)
+        self.name_entry.pack(fill="x")
+        self.name_entry.bind_key("<KeyRelease>", self._name_changed)
         tk.Label(form, text="Dùng cho tiêu đề & chữ trên ảnh gen ra",
-                 bg=PANEL, fg=MUTED, font=(FONT, 8)).pack(anchor="w", pady=(6, 0))
+                 bg=PANEL, fg=DIM, font=(FONT, 8)).pack(anchor="w", pady=(6, 0))
 
         self._build_pro_panel(side)
 
     # ---------- panel chế độ Pro ----------
     def _build_pro_panel(self, parent):
-        card = self._card(parent, "CHẾ ĐỘ PRO", "tự đọc từ ảnh main")
+        card = RoundedCard(parent, title="CHẾ ĐỘ PRO",
+                           right_text="tự đọc khi bấm Bắt đầu",
+                           radius=R_CARD, fill=PANEL, stretch=False)
         self.pro_card = card
-
         inner = card.inner
-        tk.Label(inner, text="Tự đọc Tên / Chủ đề / Màu nhấn từ ảnh main, "
-                             "rồi gen 5 ảnh theo prompt riêng.",
-                 bg=PANEL, fg=MUTED, font=(FONT, 8), justify="left",
-                 wraplength=270).pack(anchor="w", pady=(0, 8))
 
-        self._btn(inner, "⤓   Đọc thông tin từ ảnh", self._pro_read).pack(fill="x")
+        tk.Label(inner, text="Khi bấm Bắt đầu, tool tự đọc Tên / Chủ đề / "
+                             "Màu nhấn từ ảnh main rồi gen 5 ảnh.",
+                 bg=PANEL, fg=MUTED, font=(FONT, 8), justify="left",
+                 wraplength=280).pack(anchor="w", pady=(0, 10))
 
         for key, label, hint in (
-                ("pro_name", "TÊN", "đúng chính tả như trên biển"),
+                ("pro_name", "TÊN", "để trống = tự đọc từ ảnh"),
                 ("pro_theme", "CHỦ ĐỀ", "vd: pastel pink unicorn and rainbow"),
                 ("pro_accent", "MÀU NHẤN", "vd: soft pink")):
             tk.Label(inner, text=label, bg=PANEL, fg=MUTED,
-                     font=(FONT, 8, "bold")).pack(anchor="w", pady=(8, 3))
+                     font=(FONT, 8, "bold")).pack(anchor="w", pady=(6, 4))
             var = tk.StringVar(value=self.settings.get(key, ""))
-            entry = self._field(inner, width=30)
-            entry.configure(textvariable=var, font=(FONT, 10))
-            entry.pack(fill="x", ipady=5)
+            entry = RoundedEntry(inner, textvariable=var, height=34)
+            entry.pack(fill="x")
             setattr(self, key + "_var", var)
-            tk.Label(inner, text=hint, bg=PANEL, fg="#6B7280",
+            tk.Label(inner, text=hint, bg=PANEL, fg=DIM,
                      font=(FONT, 7)).pack(anchor="w", pady=(3, 0))
 
         tk.Label(inner, text="ẢNH MẪU BỐ CỤC (tuỳ chọn)", bg=PANEL, fg=MUTED,
-                 font=(FONT, 8, "bold")).pack(anchor="w", pady=(10, 4))
+                 font=(FONT, 8, "bold")).pack(anchor="w", pady=(12, 6))
         self._pro_refs_row(inner)
-
-        self._btn(inner, "▶   Tạo 5 ảnh (Pro)", self._pro_generate,
-                  primary=True).pack(fill="x", pady=(12, 0))
 
     def _pro_refs_row(self, inner):
         row = tk.Frame(inner, bg=PANEL)
@@ -414,13 +364,12 @@ class App(tk.Tk):
         self.pro_ref_labels = {}
         for i, angle in enumerate(pro_prompts.PRO_ANGLES):
             row.columnconfigure(i, weight=1, uniform="pr")
-            cell = tk.Frame(row, bg=PANEL2, highlightbackground=LINE,
-                            highlightthickness=1, cursor="hand2")
-            cell.grid(row=0, column=i, padx=(0 if i == 0 else 4, 0), sticky="ew")
-            lbl = tk.Label(cell, text=angle["id"], bg=PANEL2, fg=MUTED,
+            cell = RoundedCard(row, radius=8, fill=PANEL2, pad=4, stretch=False)
+            cell.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0), sticky="ew")
+            lbl = tk.Label(cell.inner, text=angle["id"], bg=PANEL2, fg=MUTED,
                            font=(FONT, 8), height=2)
-            lbl.pack(fill="both", expand=True, padx=2, pady=2)
-            for w in (cell, lbl):
+            lbl.pack(fill="both", expand=True)
+            for w in (cell, cell.cv, cell.inner, lbl):
                 w.bind("<Button-1>", lambda e, idx=i: self._pro_pick_ref(idx))
             self.pro_ref_labels[i] = lbl
 
@@ -446,114 +395,136 @@ class App(tk.Tk):
         tabs = tk.Frame(center, bg=BG)
         tabs.pack(fill="x", pady=(0, 12))
         for i in range(len(prompts.ANGLES)):
-            tabs.columnconfigure(i, weight=1, uniform="tab", minsize=104)
+            tabs.columnconfigure(i, weight=1, uniform="tab")
 
         self.chips = []
         for i, angle in enumerate(prompts.ANGLES):
-            tab = tk.Frame(tabs, bg=PANEL, highlightbackground=LINE,
-                           highlightthickness=1, cursor="hand2")
+            tab = RoundedCard(tabs, radius=R_CARD, fill=PANEL, pad=10,
+                              stretch=False)
             tab.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
 
-            top = tk.Frame(tab, bg=PANEL)
-            top.pack(fill="x", padx=9, pady=(8, 3))
-            dot = tk.Label(top, text="●", bg=PANEL, fg="#4B5563",
-                           font=(FONT, 7))
+            top = tk.Frame(tab.inner, bg=PANEL)
+            top.pack(fill="x")
+            dot = tk.Label(top, text="●", bg=PANEL, fg="#4B5563", font=(FONT, 7))
             dot.pack(side="left")
             num = tk.Label(top, text=angle["id"], bg=PANEL, fg=MUTED,
                            font=(FONT, 8, "bold"))
-            num.pack(side="left", padx=(5, 0))
+            num.pack(side="left", padx=(6, 0))
 
-            label = tk.Label(tab, text=angle["label"], bg=PANEL, fg=MUTED,
-                             font=(FONT, 9), justify="left", anchor="w",
-                             wraplength=92, height=2)
-            label.pack(fill="x", padx=9, pady=(0, 8))
+            label = tk.Label(tab.inner, text=angle["label"], bg=PANEL, fg=MUTED,
+                             font=(FONT, 8), justify="left", anchor="nw",
+                             wraplength=96, height=3)
+            label.pack(fill="x", pady=(6, 0))
 
-            for w in (tab, top, dot, num, label):
+            def _rewrap(event, lbl=label):
+                lbl.configure(wraplength=max(event.width, 60))
+
+            tab.inner.bind("<Configure>", _rewrap)
+
+            for w in (tab, tab.cv, top, dot, num, label):
                 w.bind("<Button-1>", lambda e, idx=i: self._select_angle(idx))
 
             tab.dot, tab.num, tab.label = dot, num, label
             self.chips.append(tab)
 
-
         # --- khung ảnh lớn ---
-        holder = tk.Frame(center, bg=PANEL, highlightbackground=LINE,
-                          highlightthickness=1)
+        holder = RoundedCard(center, radius=R_CARD, fill=PANEL, pad=12,
+                             stretch=True)
         holder.pack(fill="both", expand=True)
-        holder.rowconfigure(0, weight=1)
-        holder.columnconfigure(0, weight=1)
+        holder.body.rowconfigure(0, weight=1)
+        holder.body.columnconfigure(0, weight=1)
 
-        self.empty_state = tk.Frame(holder, bg=PANEL)
+        self.empty_state = tk.Frame(holder.inner, bg=PANEL)
         tk.Label(self.empty_state, text="🖼", bg=PANEL, fg="#374151",
                  font=(FONT, 44)).pack()
         tk.Label(self.empty_state, text="Chọn ảnh main rồi bấm  ▶ Bắt đầu",
                  bg=PANEL, fg=MUTED, font=(FONT, 12)).pack(pady=(10, 4))
         tk.Label(self.empty_state, text="Ảnh gen ra sẽ hiện ngay tại đây",
-                 bg=PANEL, fg="#4B5563", font=(FONT, 9)).pack()
+                 bg=PANEL, fg=DIM, font=(FONT, 9)).pack()
         self.empty_state.place(relx=0.5, rely=0.5, anchor="center")
 
-        self.preview = tk.Label(holder, bg=PANEL, bd=0, highlightthickness=0)
-        self.preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        self.preview = tk.Label(holder.inner, bg=PANEL, bd=0,
+                                highlightthickness=0)
+        self.preview.pack(fill="both", expand=True)
         self.preview.bind("<Configure>", self._on_preview_resize)
 
         # --- dải gallery 5 ảnh ---
-        self.gallery_frame = tk.Frame(center, bg=BG)
+        self.gallery_frame = tk.Frame(center, bg=BG, height=86)
         self.gallery_frame.pack(fill="x", pady=(12, 0))
+        self.gallery_frame.pack_propagate(False)
         for i in range(5):
             self.gallery_frame.columnconfigure(i, weight=1, uniform="gal")
         self.thumb_btns = {}
         for i, angle in enumerate(prompts.ANGLES):
-            cell = tk.Frame(self.gallery_frame, bg=PANEL, cursor="hand2",
-                            highlightbackground=LINE, highlightthickness=1)
+            cell = RoundedCard(self.gallery_frame, radius=R_INPUT, fill=PANEL,
+                               pad=5, stretch=False, height=86)
             cell.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 0))
-            img = tk.Label(cell, bg=PANEL2, text="—", fg="#4B5563",
-                           font=(FONT, 9), height=5)
-            img.pack(fill="both", expand=True, padx=4, pady=4)
-            cell.bind("<Button-1>", lambda e, idx=i: self._select_angle(idx))
-            img.bind("<Button-1>", lambda e, idx=i: self._select_angle(idx))
+            img = tk.Label(cell.inner, bg=PANEL2, text="—", fg=DIM,
+                           font=(FONT, 9))
+            img.pack(fill="both", expand=True)
+            for w in (cell, cell.cv, cell.inner, img):
+                w.bind("<Button-1>", lambda e, idx=i: self._select_angle(idx))
             cell.img = img
             self.thumb_btns[i] = cell
 
         self._build_review(center)
 
+        self._gallery_job = None
+        self.gallery_frame.bind("<Configure>", self._gallery_resized)
+
+    def _gallery_resized(self, _event=None):
+        """Dải thumbnail đổi bề rộng -> vẽ lại ảnh nhỏ cho vừa ô."""
+        if self._gallery_job:
+            self.after_cancel(self._gallery_job)
+        self._gallery_job = self.after(180, self._redraw_thumbs)
+
+    def _redraw_thumbs(self):
+        self._gallery_job = None
+        if self.current_item:
+            self._refresh_gallery(self.current_item)
+
 
     def _build_review(self, parent):
-        frame = tk.Frame(parent, bg=PANEL, highlightbackground=ACCENT,
-                         highlightthickness=1)
+        frame = RoundedCard(parent, radius=R_CARD, fill=PANEL, pad=16,
+                            border=ACCENT, stretch=False)
         # không pack ngay: chỉ hiện khi chế độ Thủ công đang chờ duyệt
 
-        head = tk.Frame(frame, bg=PANEL)
-        head.pack(fill="x", padx=16, pady=(14, 2))
+        head = tk.Frame(frame.inner, bg=PANEL)
+        head.pack(fill="x", pady=(0, 6))
         tk.Label(head, text="DUYỆT ẢNH", bg=PANEL, fg=ACCENT,
                  font=(FONT, 9, "bold")).pack(side="left")
         self.review_info = tk.Label(head, text="", bg=PANEL, fg=MUTED,
                                     font=(FONT, 9))
         self.review_info.pack(side="left", padx=10)
 
-        tk.Label(frame, text="Ảnh lỗi? Gõ prompt sửa rồi bấm Sửa & gen lại:",
-                 bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(anchor="w", padx=16)
+        tk.Label(frame.inner, text="Ảnh lỗi? Gõ prompt sửa rồi bấm Sửa & gen lại:",
+                 bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(anchor="w")
 
-        self.repair_box = tk.Text(frame, height=3, bg=PANEL2, fg=TEXT, relief="flat",
-                                  bd=0, highlightthickness=1, highlightbackground=LINE,
-                                  highlightcolor=ACCENT, insertbackground=TEXT,
-                                  font=(FONT, 10), wrap="word", padx=10, pady=8)
-        self.repair_box.pack(fill="x", padx=16, pady=(6, 10))
+        self.repair_box = tk.Text(frame.inner, height=3, bg=PANEL2, fg=TEXT,
+                                  relief="flat", bd=0, highlightthickness=1,
+                                  highlightbackground=LINE, highlightcolor=ACCENT,
+                                  insertbackground=TEXT, font=(FONT, 10),
+                                  wrap="word", padx=10, pady=8)
+        self.repair_box.pack(fill="x", pady=(6, 10))
 
-        bar = tk.Frame(frame, bg=PANEL)
-        bar.pack(fill="x", padx=16, pady=(0, 16))
+        bar = tk.Frame(frame.inner, bg=PANEL)
+        bar.pack(fill="x")
 
-        self.repair_code = ttk.Combobox(bar, state="readonly", width=20,
+        self.repair_code = ttk.Combobox(frame.inner, state="readonly", width=20,
                                         values=["(không chọn)"] + list(prompts.REPAIR_PROMPTS),
                                         font=(FONT, 9))
         self.repair_code.set("(không chọn)")
-        self.repair_code.pack(side="left")
+        self.repair_code.pack(fill="x", pady=(0, 8))
         self.repair_code.bind("<<ComboboxSelected>>", self._insert_repair_code)
 
-        self.btn_regen = self._btn(bar, "↻   Sửa & gen lại", self._review_regenerate,
-                                   primary=True)
-        self.btn_regen.pack(side="right", padx=(8, 0))
-        self.btn_continue = self._btn(bar, "✓   Tiếp tục", self._review_continue)
-        self.btn_continue.pack(side="right")
-        self._btn(bar, "⏭   Bỏ qua", self._review_skip).pack(side="right", padx=(0, 8))
+        bar = tk.Frame(frame.inner, bg=PANEL)
+        bar.pack(fill="x")
+        self.btn_regen = self._btn(bar, "↻  Sửa & gen lại",
+                                   self._review_regenerate, primary=True)
+        self.btn_regen.pack(side="right")
+        self.btn_continue = self._btn(bar, "✓  Tiếp tục", self._review_continue)
+        self.btn_continue.pack(side="right", padx=(0, 8))
+        self._btn(bar, "⏭  Bỏ qua", self._review_skip).pack(side="left")
 
         self.review_frame = frame
         self._hide_review()
@@ -598,26 +569,27 @@ class App(tk.Tk):
 
     # ---------- log ----------
     def _build_log(self, parent):
-        card = self._card(parent, "NHẬT KÝ")
-        card.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
-        card.configure(width=300)
+        card = RoundedCard(parent, title="NHẬT KÝ", radius=R_CARD, fill=PANEL,
+                           pad=16, stretch=True)
+        card.grid(row=0, column=2, sticky="nsew", padx=(16, 0))
+        card.configure(width=306)
         card.grid_propagate(False)
+        self.log_card = card
 
-        # nút xoá log đặt trên header card
-        clear = tk.Label(card.head, text="xoá", bg=PANEL, fg=MUTED,
+        clear = tk.Label(card.head, text="xoá", bg=PANEL, fg=DIM,
                          font=(FONT, 8), cursor="hand2")
         clear.pack(side="right")
         clear.bind("<Button-1>", lambda e: self._clear_log())
 
-        wrap = tk.Frame(card.inner, bg=PANEL2, highlightbackground=LINE,
-                        highlightthickness=1)
-        wrap.pack(fill="both", expand=True)
-        self.log = tk.Text(wrap, bg=PANEL2, fg=MUTED, relief="flat", bd=0,
-                           highlightthickness=0, font=("Consolas", 9), wrap="char",
-                           state="disabled", padx=10, pady=8, spacing1=2,
-                           spacing3=2, width=30)
+        self.log = tk.Text(card.inner, bg=PANEL2, fg=MUTED, relief="flat", bd=0,
+                           highlightthickness=0, font=("Consolas", 9),
+                           wrap="word", state="disabled", padx=12, pady=10,
+                           spacing1=2, spacing3=2, width=1)
         self.log.pack(side="left", fill="both", expand=True)
-        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.log.yview)
+        sb = tk.Scrollbar(card.inner, orient="vertical", command=self.log.yview,
+                          width=8, bd=0, relief="flat", troughcolor=PANEL2,
+                          bg="#39405A", activebackground="#4B5468",
+                          highlightthickness=0)
         sb.pack(side="right", fill="y")
         self.log.configure(yscrollcommand=sb.set)
         self.log.tag_configure("ok", foreground=OK)
@@ -654,9 +626,9 @@ class App(tk.Tk):
         self.last_png = png_bytes
 
         def do():
-            w = max(self.preview.winfo_width(), 320)
-            h = max(self.preview.winfo_height(), 320)
-            img = core.thumbnail(png_bytes, (w - 24, h - 24))
+            w = max(self.preview.winfo_width(), 120)
+            h = max(self.preview.winfo_height(), 120)
+            img = core.rounded_thumbnail(png_bytes, (w - 24, h - 24), 12)
             photo = ImageTk.PhotoImage(img)
             self.big.append(photo)          # giữ ref
             self.preview_ref = photo
@@ -670,6 +642,9 @@ class App(tk.Tk):
         """Khung ảnh đổi kích thước -> vẽ lại ảnh vừa khung (debounce 120ms)."""
         if event is not None and event.widget is not self.preview:
             return
+        if not getattr(self, "last_png", None):
+            return
+        # debounce nhưng vẽ ngay nếu khung vừa bị thu nhỏ mạnh (chuyển mode)
         if self._resize_job:
             self.after_cancel(self._resize_job)
         self._resize_job = self.after(120, self._rerender_preview)
@@ -678,9 +653,10 @@ class App(tk.Tk):
         self._resize_job = None
         if not getattr(self, "last_png", None):
             return
-        w = max(self.preview.winfo_width(), 320)
-        h = max(self.preview.winfo_height(), 320)
-        img = core.thumbnail(self.last_png, (w - 24, h - 24))
+        self.update_idletasks()
+        w = max(self.preview.winfo_width(), 120)
+        h = max(self.preview.winfo_height(), 120)
+        img = core.rounded_thumbnail(self.last_png, (w - 24, h - 24), 12)
         photo = ImageTk.PhotoImage(img)
         self.big.append(photo)
         self.preview_ref = photo
@@ -696,7 +672,8 @@ class App(tk.Tk):
             for i, cell in self.thumb_btns.items():
                 png = data.get(i)
                 if png:
-                    photo = ImageTk.PhotoImage(core.thumbnail(png, (150, 96)))
+                    photo = ImageTk.PhotoImage(
+                        core.rounded_thumbnail(png, (152, 86), 8))
                     self.thumbs[(sku, i)] = photo
                     cell.img.configure(image=photo, text="", bg=PANEL)
                 else:
@@ -726,15 +703,22 @@ class App(tk.Tk):
         for i, tab in enumerate(self.chips):
             active = (i == self.active_angle)
             state = status[i] if i < len(status) else 0
-            tab.configure(bg=PANEL if not active else "#1E2130",
-                          highlightbackground=ACCENT if active else LINE,
-                          highlightthickness=2 if active else 1)
-            for w in (tab, tab.dot.master, tab.dot, tab.num, tab.label):
-                w.configure(bg=PANEL if not active else "#1E2130")
+            fill = PANEL3 if active else PANEL
+            tab.fill = fill
+            tab.border = ACCENT if active else LINE
+            for w in (tab.body, tab.inner, tab.dot.master, tab.dot, tab.num,
+                      tab.label):
+                w.configure(bg=fill)
+            tab.cv.delete("cardbg")
+            w_, h_ = tab.cv.winfo_width(), tab.cv.winfo_height()
+            if w_ > 2 and h_ > 2:
+                ui_kit.round_rect(tab.cv, 1, 1, w_ - 1, h_ - 1, tab.radius,
+                                  fill=fill, outline=tab.border,
+                                  width=2 if active else 1, tags="cardbg")
+                tab.cv.tag_lower("cardbg")
             tab.dot.configure(fg=OK if i in have else dot_color.get(state, MUTED))
             tab.num.configure(fg=ACCENT if active else MUTED)
-            tab.label.configure(fg=TEXT if active else MUTED,
-                                font=(FONT, 9, "bold" if active else "normal"))
+            tab.label.configure(fg=TEXT if active else MUTED)
 
     def _refresh_tree(self, item):
         def do():
@@ -1235,7 +1219,7 @@ class App(tk.Tk):
         try:
             with Image.open(path) as im:
                 im = im.convert("RGB")
-                im.thumbnail((60, 40), Image.LANCZOS)
+                im.thumbnail((52, 34), Image.LANCZOS)
                 photo = ImageTk.PhotoImage(im)
             self.big.append(photo)
             lbl.configure(image=photo, text="", height=2)
@@ -1243,84 +1227,84 @@ class App(tk.Tk):
             lbl.configure(text="✓", fg=OK)
         self._log(f"[Pro] đã gắn ảnh mẫu cho ảnh {idx + 1}")
 
-    def _pro_read(self):
-        """Đọc Tên / Chủ đề / Màu nhấn từ ảnh main bằng model vision."""
-        item = self.current_item
-        if not item:
-            messagebox.showwarning("Chưa chọn ảnh", "Chọn 1 ảnh main ở danh sách trước.")
-            return
-        if not self.settings.get("api_key"):
-            messagebox.showwarning("Thiếu key", "Bấm ⚙ Cài đặt để nhập API key.")
-            return
-        self._log(f"[Pro] đang đọc ảnh {item['sku']}…")
-        self._set_status("đang đọc thông tin từ ảnh main…")
-
-        def work():
-            try:
-                png = item["png"] or core.load_main_image(item["path"])
-                item["png"] = png
-                raw = api.gemini_read(png, pro_prompts.READ_PROMPT, self.settings)
-                data, err = pro_prompts.parse_read_json(raw)
-                if err:
-                    self._log(f"[Pro] đọc ảnh lỗi: {err}", "err")
-                    self.post(lambda: messagebox.showwarning(
-                        "Đọc ảnh thất bại",
-                        f"{err}\n\nNhập tay Tên / Chủ đề / Màu nhấn."))
-                    self.post(lambda: self._set_status("cần nhập tay"))
-                    return
-
-                def apply():
-                    self.pro_name_var.set(data["name"])
-                    self.pro_theme_var.set(data["theme"])
-                    self.pro_accent_var.set(data["accent"])
-                    for k, v in (("pro_name", data["name"]),
-                                 ("pro_theme", data["theme"]),
-                                 ("pro_accent", data["accent"])):
-                        self.settings[k] = v
-                    self._save_settings()
-                    self.name_var.set(data["name"])
-                    item["name"] = data["name"]
-                    self.tree.set(item["sku"], "name", data["name"])
-                    self._log(f"[Pro] Tên: {data['name']} · Chủ đề: "
-                              f"{data['theme']} · Màu: {data['accent']}", "ok")
-                    self._set_status("đọc xong")
-                self.post(apply)
-            except api.ApiError as exc:
-                msg = str(exc)
-                self._log(f"[Pro] lỗi đọc ảnh: {msg[:300]}", "err")
-                if "no longer available" in msg or "NOT_FOUND" in msg:
-                    self._log("[Pro] model đọc ảnh đã bị Google khoá. Vào Cài đặt "
-                              "bấm “⟳ Lấy model từ API key” rồi chọn model chữ mới "
-                              "nhất (vd gemini-flash-latest).", "warn")
-                self.post(lambda: self._set_status("lỗi đọc ảnh"))
-
-        threading.Thread(target=work, daemon=True).start()
-
     def _pro_generate(self):
-        """Tạo 5 ảnh theo prompt Pro, chạy song song có giới hạn."""
+        """Bấm Bắt đầu ở chế độ Pro: tự đọc ảnh (nếu cần) rồi gen 5 ảnh."""
         item = self.current_item
         if not item:
             messagebox.showwarning("Chưa chọn ảnh", "Chọn 1 ảnh main ở danh sách trước.")
             return
         if not self.settings.get("api_key"):
             messagebox.showwarning("Thiếu key", "Bấm ⚙ Cài đặt để nhập API key.")
-            return
-        name = self.pro_name_var.get().strip()
-        theme = self.pro_theme_var.get().strip()
-        accent = self.pro_accent_var.get().strip()
-        if not (name and theme and accent):
-            messagebox.showwarning(
-                "Thiếu thông tin",
-                "Cần đủ Tên / Chủ đề / Màu nhấn.\nBấm Đọc thông tin từ ảnh "
-                "hoặc nhập tay.")
             return
         self.running = True
         self.stopping = False
         self.btn_start.configure(state="disabled")
         self.btn_stop.configure(state="normal")
-        self._log(f"[Pro] tạo 5 ảnh cho {item['sku']} · tên {name}", "ok")
-        threading.Thread(target=self._pro_pipeline,
-                         args=(item, name, theme, accent), daemon=True).start()
+        self._log(f"[Pro] bắt đầu cho {item['sku']}", "ok")
+        # đọc giá trị 3 ô ở main thread rồi truyền vào worker (Tk không thread-safe)
+        prefill = (self.pro_name_var.get().strip(),
+                   self.pro_theme_var.get().strip(),
+                   self.pro_accent_var.get().strip())
+        threading.Thread(target=self._pro_auto_run, args=(item, prefill),
+                         daemon=True).start()
+
+    def _pro_auto_run(self, item, prefill=("", "", "")):
+        """Đọc Tên/Chủ đề/Màu nhấn từ ảnh main rồi gen. 3 ô để trống =
+        hoàn toàn tự động; đã điền sẵn thì dùng giá trị đó, bỏ qua bước đọc."""
+        name, theme, accent = prefill
+
+        if name and theme and accent:
+            self._log(f"[Pro] dùng thông tin đã điền: {name} · {theme} · "
+                      f"{accent}")
+        else:
+            self._set_status("đang đọc thông tin từ ảnh main…")
+            self._log("[Pro] tự đọc Tên / Chủ đề / Màu nhấn từ ảnh main…")
+            try:
+                png = item["png"] or core.load_main_image(item["path"])
+                item["png"] = png
+                raw = api.gemini_read(png, pro_prompts.READ_PROMPT, self.settings)
+                data, err = pro_prompts.parse_read_json(raw)
+            except api.ApiError as exc:
+                data, err = None, str(exc)
+
+            if data:
+                name, theme, accent = (data["name"], data["theme"],
+                                       data["accent"])
+
+                def apply():
+                    self.pro_name_var.set(name)
+                    self.pro_theme_var.set(theme)
+                    self.pro_accent_var.set(accent)
+                    for k, v in (("pro_name", name), ("pro_theme", theme),
+                                 ("pro_accent", accent)):
+                        self.settings[k] = v
+                    self._save_settings()
+                    self.name_var.set(name)
+                    item["name"] = name
+                    self.tree.set(item["sku"], "name", name)
+                self.post(apply)
+                self._log(f"[Pro] đọc được: {name} · {theme} · {accent}", "ok")
+            else:
+                self._log(f"[Pro] không đọc được ảnh: {err}", "warn")
+                if "no longer available" in err or "NOT_FOUND" in err:
+                    self._log("[Pro] model đọc ảnh đã bị Google khoá. Vào Cài "
+                              "đặt bấm “⟳ Lấy model từ API key” rồi chọn model "
+                              "chữ mới nhất (vd gemini-flash-latest).", "warn")
+                if not (name and theme and accent):
+                    self.post(lambda: messagebox.showwarning(
+                        "Không đọc được thông tin",
+                        f"{err}\n\nNhập tay Tên / Chủ đề / Màu nhấn trong panel "
+                        "CHẾ ĐỘ PRO rồi bấm Bắt đầu lại."))
+                    self.post(lambda: self._set_status("sẵn sàng"))
+                    self._log("[Pro] cần nhập tay 3 ô rồi chạy lại.", "err")
+                    self._pro_done()
+                    return
+                self._log("[Pro] dùng giá trị đang có trong 3 ô.", "warn")
+
+        if self.stopping:
+            self._pro_done()
+            return
+        self._pro_pipeline(item, name, theme, accent)
 
     def _pro_pipeline(self, item, name, theme, accent):
         """Sinh 5 ảnh Pro song song có giới hạn, mỗi ảnh độc lập."""
@@ -1515,16 +1499,13 @@ class App(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def _build_footer(self):
-        foot = tk.Frame(self, bg=PANEL, height=46)
+        foot = tk.Frame(self, bg=PANEL, height=50)
         foot.pack(fill="x", side="bottom")
         foot.pack_propagate(False)
-        tk.Frame(self, bg=LINE, height=1).pack(fill="x", side="bottom")
+        tk.Frame(self, bg=LINE_SOFT, height=1).pack(fill="x", side="bottom")
 
         style = ttk.Style(self)
         style.configure("Studio.TFrame", background=PANEL)
-        style.configure("Studio.Horizontal.TProgressbar", troughcolor=PANEL2,
-                        background=ACCENT, borderwidth=0, lightcolor=ACCENT,
-                        darkcolor=ACCENT)
         # scrollbar tối cho mọi widget dùng style mặc định
         style.configure("TScrollbar", troughcolor=PANEL, background="#39405A",
                         bordercolor=PANEL, arrowcolor=MUTED, borderwidth=0,
@@ -1532,13 +1513,15 @@ class App(tk.Tk):
         style.map("TScrollbar", background=[("active", "#4B5468")],
                   arrowcolor=[("active", TEXT)])
 
-        self.progress = ttk.Progressbar(foot, style="Studio.Horizontal.TProgressbar",
-                                        mode="determinate")
-        self.progress.pack(side="left", fill="x", expand=True, padx=(20, 14), ipady=3)
+        # thanh tiến trình bo góc, tự vẽ
+        self.progress = _RoundedProgress(foot)
+        self.progress.pack(side="left", fill="x", expand=True, padx=(20, 16))
+        self._progress_max = 1
+        self._progress_val = 0
 
         self.status_label = tk.Label(foot, text="sẵn sàng", bg=PANEL, fg=MUTED,
                                      font=(FONT, 9))
-        self.status_label.pack(side="left", padx=(0, 12))
+        self.status_label.pack(side="left", padx=(0, 16))
 
         self.cost_label = tk.Label(foot, text="$0.000", bg=PANEL, fg=ACCENT,
                                    font=("Consolas", 10, "bold"))
@@ -1554,6 +1537,39 @@ class App(tk.Tk):
                   foreground=[("readonly", TEXT)])
 
 
+class _RoundedProgress(tk.Canvas):
+    """Thanh tiến trình bo góc mảnh, tông accent."""
+
+    def __init__(self, parent, height=8):
+        super().__init__(parent, bg=PANEL, highlightthickness=0, bd=0,
+                         height=height, width=40)
+        self.h = height
+        self.max = 1
+        self.val = 0
+        self.bind("<Configure>", lambda e: self._draw())
+
+    def configure(self, **kw):
+        if "maximum" in kw:
+            self.max = max(int(kw.pop("maximum")), 1)
+        if "value" in kw:
+            self.val = kw.pop("value") or 0
+        if kw:
+            super().configure(**kw)
+        self._draw()
+
+    def _draw(self):
+        w = self.winfo_width()
+        if w < 4:
+            return
+        y1, y2 = 1, self.h - 1
+        self.delete("all")
+        ui_kit.round_rect(self, 1, y1, w - 1, y2, (y2 - y1) / 2,
+                          fill=PANEL2, outline="")
+        frac = max(0.0, min(self.val / self.max, 1.0))
+        if frac > 0:
+            end = max(1 + frac * (w - 2), 6)
+            ui_kit.round_rect(self, 1, y1, end, y2, (y2 - y1) / 2,
+                              fill=ACCENT, outline="")
 
 if __name__ == "__main__":
     App().mainloop()

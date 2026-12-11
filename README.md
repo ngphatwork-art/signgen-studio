@@ -31,11 +31,14 @@ Double-click `build_exe.bat` (cần Python + pip). Kết quả: `dist\SignGenStu
 | **Pro** | Tự đọc **Tên / Chủ đề / Màu nhấn** từ ảnh main bằng model vision, rồi gen 5 ảnh theo prompt riêng của từng góc (theo spec PDF). |
 
 ### Chế độ Pro
-1. Chọn ảnh main trong danh sách → bấm **⤓ Đọc thông tin từ ảnh**
-   (model đọc ảnh trả JSON `{name, theme, accent}`, tự điền vào 3 ô; sửa tay được).
+1. Chọn ảnh main trong danh sách → bấm **▶ Bắt đầu**.
+   Tool **tự đọc** Tên / Chủ đề / Màu nhấn từ ảnh (model vision trả JSON
+   `{name, theme, accent}`) rồi gen luôn 5 ảnh — không cần bấm thêm bước nào.
+   3 ô TÊN / CHỦ ĐỀ / MÀU NHẤN để trống = tự đọc hoàn toàn; điền sẵn thì tool
+   dùng đúng giá trị đó và bỏ qua bước đọc.
 2. Tuỳ chọn: gắn **ảnh mẫu bố cục** cho từng ảnh (5 ô số dưới panel) — khi có ảnh mẫu,
    prompt tự ghép thêm đoạn preamble và gửi 2 ảnh theo đúng thứ tự [ảnh main, ảnh mẫu].
-3. Bấm **▶ Tạo 5 ảnh (Pro)** — chạy song song (mặc định 3 request, đổi trong Cài đặt).
+3. Chạy song song (mặc định 3 request, đổi trong Cài đặt).
    Mỗi ảnh độc lập: ảnh lỗi không chặn ảnh khác. Prompt thật lưu ở
    `output/prompts_used/<SKU>_0X_pro.txt`, manifest ghi `mode: pro`.
 
@@ -108,7 +111,7 @@ Nếu relay báo lỗi param lạ, app tự gửi lại với body tối thiểu
    → app mở lên đã sẵn provider `gemini` + model `gemini-nano-banana-3` + quality high.
 3. Mở ⚙ Cài đặt, **dán API key Gemini của bạn** (aistudio.google.com/apikey, miễn phí)
    → Lưu. Nếu ô Model/đọc ảnh thiếu model gì, bấm **⟳ Lấy model từ API key**.
-4. Thêm 1 ảnh main → chọn chế độ **Pro** → Đọc thông tin → Tạo 5 ảnh.
+4. Thêm 1 ảnh main → chọn chế độ **Pro** → bấm **▶ Bắt đầu** (tool tự đọc ảnh rồi gen 5 ảnh).
 
 > File `settings.json` chứa key KHÔNG được commit/push lên GitHub — repo chỉ có
 > `settings.example.json` (không chứa key). Ai có key riêng của họ.
