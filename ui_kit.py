@@ -247,8 +247,12 @@ class ScrollColumn(tk.Frame):
 
         self.content.bind("<Configure>", self._on_content)
         self.cv.bind("<Configure>", self._on_canvas)
-        self.cv.bind("<Enter>", lambda e: self._wheel_on(True))
-        self.cv.bind("<Leave>", lambda e: self._wheel_on(False))
+        # Lăn chuột: bind toàn cục 1 lần, tự kiểm tra con trỏ có nằm trong cột
+        # này không. Trước đây bind <Enter>/<Leave> trên canvas nên rê lên card
+        # là mất lăn; unbind_all còn xoá luôn binding của cột khác.
+        self.bind_all("<MouseWheel>", self._wheel, add="+")
+        self.bind_all("<Button-4>", self._wheel, add="+")
+        self.bind_all("<Button-5>", self._wheel, add="+")
 
     def _on_content(self, _e=None):
         self.cv.configure(scrollregion=self.cv.bbox("all"))
@@ -256,12 +260,23 @@ class ScrollColumn(tk.Frame):
     def _on_canvas(self, event):
         self.cv.itemconfigure(self._win, width=event.width)
 
-    def _wheel_on(self, on):
-        if on:
-            self.cv.bind_all("<MouseWheel>", self._wheel)
-        else:
-            self.cv.unbind_all("<MouseWheel>")
+    def _inside(self, widget):
+        """widget có nằm trong cột cuộn này không?"""
+        while widget is not None:
+            if widget is self:
+                return True
+            widget = getattr(widget, "master", None)
+        return False
 
     def _wheel(self, event):
-        self.cv.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        if not self._inside(event.widget):
+            return
+        if getattr(event, "num", None) == 4:
+            step = -1
+        elif getattr(event, "num", None) == 5:
+            step = 1
+        else:
+            step = -1 * int(event.delta / 120) if event.delta else 0
+        if step:
+            self.cv.yview_scroll(step, "units")
 

@@ -438,7 +438,6 @@ class App(tk.Tk):
                 w.bind("<Button-1>", lambda e, idx=i: self._pro_pick_ref(idx))
                 w.bind("<Button-3>", lambda e, idx=i: self._pro_clear_ref(idx))
             self.pro_ref_labels[i] = lbl
-            self.pro_ref_labels[i] = lbl
 
 
     # ---------- cột giữa ----------

@@ -30,14 +30,15 @@ PRO_ANGLES = []
 _P1 = _LOCK + """
 Scene: wide, straight-on lifestyle photo of a child's bedroom. The sign is mounted on the wall, centered above the head of a child's single wooden bed. Below it: headboard, pillows and blanket in [THEME] colors, a soft plush toy matching the theme, a warm lamp on a nightstand, a window with soft curtains, a plant, a small shelf. The sign is about as wide as two pillows, fully inside the frame with a small margin. Warm natural light, cozy, photorealistic, real contact shadow.
 TEXT: none at all. No headline, label, badge or banner. The only lettering in the image is the name "[NAME]" on the sign.
-Square 1:1 image."""
+""" + _SQUARE
 
 _P2 = _LOCK + """
 Graphic style: warm cream and peach tones; bold, friendly, rounded dark-brown headline at the top with a short warm-yellow underline stroke and 3-4 small spark marks; cream label pills with rounded corners and dark-brown text; one small accent color [ACCENT] for graphic details.
 Layout: headline at top: "Find Your Perfect Size".
 Left and center: THREE copies of the SAME sign hung one under another on one wall, at 12 inch, 16 inch and 20 inch. Their widths are exactly proportional (12:16:20). Under each sign a thin double-headed dimension arrow with only the number: 12", 16", 20". Part of a bed, a shelf and a nightstand are visible around the wall for believable scale; every sign is clearly smaller than the furniture and the wall.
 Right side: a rounded badge reading "Sizes 6 to 24 inch" with large numerals. Below it four rounded pills, each with a simple line icon: "Bedroom Door" (door icon), "Nursery" (bed icon), "Playroom" (ABC blocks icon), "Classroom" (graduation cap icon).
-The only text in the image is exactly the text quoted above, spelled correctly, high contrast, readable at thumbnail size. No other words. The signs are never cropped. Square 1:1 image."""
+The only text in the image is exactly the text quoted above, spelled correctly, high contrast, readable at thumbnail size. No other words. The signs are never cropped.
+""" + _SQUARE
 
 
 
@@ -51,7 +52,8 @@ BOTTOM: exactly FOUR equal white-bordered circular macro close-ups of the SAME s
 2) the stacked plywood edge -> "2 Layers of Real Plywood, 10mm"
 3) a laser-cut contour of one decorative element -> "Laser Cut to Shape"
 4) a full-color printed decorative element -> "Full-Color Print"
-The only text is the headline, "10mm" and the four labels, copied exactly. No people. No other words. Square 1:1 image."""
+The only text is the headline, "10mm" and the four labels, copied exactly. No people. No other words.
+""" + _SQUARE
 
 _P4 = _LOCK + """
 Graphic style: warm cream and peach tones; bold, friendly, rounded dark-brown headline at the top with a short warm-yellow underline stroke and 3-4 small spark marks; cream label pills with rounded corners and dark-brown text; accent color [ACCENT].
@@ -70,7 +72,8 @@ Keep every photo inside its zone at its natural proportions; do not stretch the 
 _P5 = _LOCK + """
 Scene: a smiling child about 5-7 years old in a cozy bedroom with [THEME] colors holds the sign with both hands in front of the chest. The whole sign and the name are fully visible and not covered by the hands or fingers. The sign is the 16-20 inch version: about as wide as, or slightly wider than, the child's shoulders. Warm natural light, photorealistic.
 Graphic style: warm cream and peach tones; a cream cloud-shaped banner across the bottom with the headline "A Meaningful Gift for Kids" in bold, rounded dark-brown letters with a short warm-yellow underline stroke and 3-4 small spark marks. Under the headline three rounded cream pills, each with a simple line icon: "Birthday" (cake icon), "New Baby" (swaddled baby icon), "Baby Shower" (gift box icon). Accent color [ACCENT].
-The only text is the headline and the three pill labels, spelled exactly, high contrast. No other words. Square 1:1 image."""
+The only text is the headline and the three pill labels, spelled exactly, high contrast. No other words.
+""" + _SQUARE
 
 PRO_ANGLES = [
     {"id": "01", "key": "lifestyle", "label": "Lifestyle", "has_text": False, "prompt": _P1},
