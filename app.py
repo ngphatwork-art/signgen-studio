@@ -20,6 +20,7 @@ from app_theme import (ACCENT, ACCENT_DK, ACCENT_SOFT, BG, DANGER_BG, DIM, ERR,
                        FONT, LINE, LINE_SOFT, MUTED, OK, PANEL, PANEL2, PANEL3,
                        R_CARD, R_INPUT, TEXT, WARN)
 import ui_kit
+import updater
 from ui_kit import RoundedButton, RoundedCard, RoundedEntry, ScrollColumn
 
 # Bật DPI awareness trước khi tạo cửa sổ: nếu không, Windows 125%/150% sẽ
@@ -130,6 +131,55 @@ class App(tk.Tk):
         self._pump()
         self._apply_edit_lock()   # mặc định các ô chỉ đọc cho đến khi tick
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.after(1200, self._check_update)
+
+    # ---------- cập nhật phiên bản ----------
+    def _check_update(self, manual=False):
+        """Gọi GitHub Releases ở thread nền; có bản mới thì hiện banner."""
+        def done(info):
+            self.post(lambda: self._on_update_result(info, manual))
+        updater.check_async(done)
+
+    def _on_update_result(self, info, manual=False):
+        if not info:
+            if manual:
+                messagebox.showinfo(
+                    "Kiểm tra cập nhật",
+                    f"Bạn đang dùng bản mới nhất (v{updater.APP_VERSION}).")
+            return
+        self._log(f"Có bản mới {info['latest']} (bạn đang dùng "
+                  f"v{updater.APP_VERSION}) — {info['url']}", "warn")
+        bar = self.update_bar
+        if not bar or bar.winfo_ismapped():
+            return
+        for w in bar.winfo_children():
+            w.destroy()
+        txt = tk.Label(bar, text=f"⬆  {info['latest']} — tải về",
+                       bg=PANEL2, fg=WARN, font=(FONT, 8, "bold"),
+                       cursor="hand2", padx=8, pady=4)
+        txt.pack(side="left")
+        close = tk.Label(bar, text="✕", bg=PANEL2, fg=DIM, font=(FONT, 7),
+                         cursor="hand2", padx=6)
+        close.pack(side="left")
+        url = info["url"]
+        for w in (bar, txt):
+            w.bind("<Button-1>", lambda e: self._open_url(url))
+        close.bind("<Button-1>", lambda e: bar.pack_forget())
+        bar.pack(side="left", padx=(0, 10), pady=14)
+        if manual:
+            messagebox.showinfo(
+                "Có bản mới",
+                f"Bản {info['latest']} mới hơn bản bạn đang dùng "
+                f"(v{updater.APP_VERSION}).\n\nBấm dải màu vàng ở góc trên "
+                f"hoặc vào đây để tải:\n{url}")
+
+    @staticmethod
+    def _open_url(url):
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------- cầu nối thread an toàn ----------
     def post(self, fn):
@@ -224,8 +274,15 @@ class App(tk.Tk):
         pill = tk.Frame(left, bg=PANEL2, highlightbackground=LINE_SOFT,
                         highlightthickness=1)
         pill.pack(side="left", pady=21)
-        tk.Label(pill, text="5 góc / ảnh main", bg=PANEL2, fg=MUTED,
-                 font=(FONT, 8), padx=10, pady=4).pack()
+        tk.Label(pill, text=f"v{updater.APP_VERSION} · 5 góc / ảnh main",
+                 bg=PANEL2, fg=MUTED, font=(FONT, 8), padx=10, pady=4).pack()
+
+        # banner "có bản mới" - ẩn đến khi check update tìm thấy bản mới
+        self.update_bar = tk.Frame(head, bg=PANEL2,
+                                   highlightbackground=WARN,
+                                   highlightthickness=1)
+        self.update_bar.pack(side="left", padx=(0, 10), pady=14)
+        self.update_bar.pack_forget()
 
         # --- phải: nút hành động + segmented pill ---
         self.btn_start = self._btn(head, "▶   Bắt đầu", self._start, primary=True)
@@ -1356,6 +1413,11 @@ class App(tk.Tk):
 
         self._btn(bar, "Lưu", save, primary=True).pack(side="right")
         self._btn(bar, "Huỷ", dlg.destroy).pack(side="right", padx=8)
+        self._btn(bar, "⬆  Kiểm tra cập nhật",
+                  lambda: self._check_update(manual=True)).pack(side="left",
+                                                               padx=(0, 8))
+        tk.Label(bar, text=f"v{updater.APP_VERSION}", bg=PANEL, fg=DIM,
+                 font=(FONT, 8)).pack(side="left")
 
     # ---------- chế độ Pro ----------
     def _pro_pick_ref(self, idx):

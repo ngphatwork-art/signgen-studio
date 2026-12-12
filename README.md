@@ -23,6 +23,18 @@ hoặc double-click `run_gui.bat` (tự cài thư viện rồi mở app).
 ## Tự build lại EXE
 Double-click `build_exe.bat` (cần Python + pip). Kết quả: `dist\SignGenStudio.exe`.
 
+## Kiểm tra cập nhật
+
+App tự hỏi GitHub Releases khoảng 1 giây sau khi mở. Nếu có bản mới hơn, một dải
+vàng hiện ở thanh tiêu đề: `⬆ vX.Y.Z — tải về` (bấm để mở trang tải, ✕ để ẩn).
+Mở ⚙ Cài đặt để xem phiên bản hiện tại và bấm **⬆ Kiểm tra cập nhật** thủ công.
+
+Số phiên bản nằm trong `updater.py` (`APP_VERSION`) — mỗi lần phát hành nhớ tăng
+số này, nếu không app cũ sẽ không biết có bản mới.
+
+> Lưu ý: các bản **trước v4.0.0** không có đoạn code này nên không thể tự báo
+> cập nhật. Người dùng bản cũ cần được nhắc qua release notes / README.
+
 ## 3 chế độ chạy
 | Chế độ | Hành vi |
 |---|---|
