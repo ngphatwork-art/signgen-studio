@@ -23,7 +23,11 @@ _LOCK = ('Use the attached reference photo as the exact product. Reproduce this 
          'identical colors and paint placement, identical script name "[NAME]" in '
          'the same lettering style, spelled exactly [NAME], fully legible and never '
          'covered. Do not redesign, recolor, simplify, mirror, or add or remove any '
-         'element.')
+         'element. CRITICAL: the sign must keep its true real-world proportions '
+         'exactly as in the reference photo — never make the sign look wider, '
+         'flatter or more elongated than it really is, and never widen the name '
+         'lettering to fill space; if a zone is wider than the sign, center the '
+         'sign with side margins instead of stretching it.')
 
 PRO_ANGLES = []
 

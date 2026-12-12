@@ -513,6 +513,9 @@ class App(tk.Tk):
         self.preview_sub.pack(side="left", padx=10)
 
         self._btn(head, "⤢   Upscale ảnh", self._open_upscale).pack(side="right")
+        self.btn_regen_angle = self._btn(head, "↻   Gen lại ảnh này",
+                                         self._regen_angle)
+        self.btn_regen_angle.pack(side="right", padx=(0, 8))
 
         # --- tab 5 góc ---
         tabs = tk.Frame(center, bg=BG)
@@ -925,8 +928,9 @@ class App(tk.Tk):
             self.post(lambda: self.btn_stop.configure(state="disabled"))
             self._log(f"Kết thúc run · tổng ${self.total_cost:.3f}", "ok")
 
-    def _run_sku(self, item):
-        """Gen 5 góc cho 1 SKU. Trả về số ảnh đã xong."""
+    def _run_sku(self, item, only=None):
+        """Gen 5 góc cho 1 SKU (only=[idx] -> chỉ gen góc đó).
+        Trả về số ảnh đã xong."""
         try:
             png = item["png"] or core.load_main_image(item["path"])
             item["png"] = png
@@ -942,7 +946,9 @@ class App(tk.Tk):
         for idx, angle in enumerate(prompts.ANGLES):
             if self.stopping:
                 break
-            if item["status"][idx] == 1:
+            if only is not None and idx not in only:
+                continue
+            if item["status"][idx] == 1 and only is None:
                 continue
 
             self.post(lambda i=idx: self._mark_generating(i))
@@ -1152,6 +1158,85 @@ class App(tk.Tk):
             self._paint_tabs()
         self._log(f"Đã dời {moved} ảnh cũ vào _old_{ts}/. Bấm ▶ Bắt đầu để gen lại.",
                   "ok")
+
+    def _regen_angle(self):
+        """Gen lại đúng góc đang xem của SKU đang chọn (dời ảnh cũ vào _old_)."""
+        if self.running:
+            messagebox.showwarning("Đang chạy", "Bấm ■ Dừng rồi hãy gen lại.")
+            return
+        item = self.current_item
+        if not item:
+            messagebox.showwarning("Chưa chọn ảnh",
+                                   "Chọn 1 ảnh main trong danh sách trước.")
+            return
+        if self.active_angle is None and not self.gallery.get(item["sku"]):
+            messagebox.showwarning(
+                "Chưa có ảnh", "Ảnh main này chưa gen ảnh nào.\nBấm ▶ Bắt đầu.")
+            return
+        idx = self.active_angle if self.active_angle is not None else 0
+        angle = prompts.ANGLES[idx]
+        if not messagebox.askyesno(
+                "Gen lại ảnh này",
+                f"Gen lại {angle['id']} {angle['label']} cho {item['sku']}?\n\n"
+                "Ảnh cũ của góc này được dời vào _old_<thời gian>/ (không mất)."):
+            return
+
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
+        if os.path.isdir(sku_dir):
+            old_dir = os.path.join(sku_dir, f"_old_{ts}")
+            prefix = angle["id"] + "_"
+            for name in os.listdir(sku_dir):
+                if not name.startswith(prefix) or not name.endswith(".png"):
+                    continue
+                os.makedirs(old_dir, exist_ok=True)
+                try:
+                    shutil.move(os.path.join(sku_dir, name),
+                                os.path.join(old_dir, name))
+                except OSError as exc:  # noqa: BLE001
+                    self._log(f"[{item['sku']}] không dời được {name}: {exc}",
+                              "warn")
+        if item["status"][idx] == 1:
+            item["status"][idx] = 0
+            item["done"] = max(0, item["done"] - 1)
+        self.gallery.get(item["sku"], {}).pop(idx, None)
+        self._refresh_tree(item)
+        self._log(f"[{item['sku']}] gen lại {angle['id']} {angle['label']} "
+                  f"(ảnh cũ dời vào _old_{ts}/)")
+
+        self.running = True
+        self.stopping = False
+        self.btn_start.configure(state="disabled")
+        self.btn_stop.configure(state="normal")
+        if self.pro_mode:
+            pro = item.get("pro") or {}
+            prefill = (pro.get("name", "").strip(),
+                       pro.get("theme", "").strip(),
+                       pro.get("accent", "").strip())
+
+            def run_pro():
+                try:
+                    got = self._pro_auto_run(item, prefill, (0, 1), only=[idx])
+                    self._log(f"[Pro] {angle['id']} hoàn tất "
+                              f"({got} ảnh mới)", "ok")
+                finally:
+                    self._pro_done()
+                    self._set_status("sẵn sàng")
+            threading.Thread(target=run_pro, daemon=True).start()
+        else:
+            self.repair_text = ""
+
+            def run_auto():
+                try:
+                    got = self._run_sku(item, only=[idx])
+                    self._log(f"[{item['sku']}] {angle['id']} hoàn tất "
+                              f"({got} ảnh mới)", "ok")
+                finally:
+                    self.running = False
+                    self.post(lambda: self.btn_start.configure(state="normal"))
+                    self.post(lambda: self.btn_stop.configure(state="disabled"))
+                    self._set_status("sẵn sàng")
+            threading.Thread(target=run_auto, daemon=True).start()
 
     def _reselect_files(self):
         """Xoá danh sách hiện tại rồi chọn lại ảnh main từ đầu."""
@@ -1503,7 +1588,7 @@ class App(tk.Tk):
             self._log(f"[Pro] kết thúc run · {done}/{total} ảnh", "ok")
             self._pro_done()
 
-    def _pro_auto_run(self, item, prefill=("", "", ""), prog=(0, 5)):
+    def _pro_auto_run(self, item, prefill=("", "", ""), prog=(0, 5), only=None):
         """Đọc Tên/Chủ đề/Màu nhấn từ ảnh main rồi gen. 3 ô để trống =
         hoàn toàn tự động; đã điền sẵn thì dùng giá trị đó, bỏ qua bước đọc.
         Trả về số ảnh đã tạo xong cho ảnh main này."""
@@ -1562,11 +1647,12 @@ class App(tk.Tk):
 
         if self.stopping:
             return 0
-        return self._pro_pipeline(item, name, theme, accent, prog=prog)
+        return self._pro_pipeline(item, name, theme, accent, prog=prog, only=only)
 
-    def _pro_pipeline(self, item, name, theme, accent, prog=(0, 5)):
+    def _pro_pipeline(self, item, name, theme, accent, prog=(0, 5), only=None):
         """Sinh 5 ảnh Pro song song có giới hạn, mỗi ảnh độc lập.
         prog = (base, total) cho thanh tiến trình của cả lô.
+        only=[idx] -> chỉ gen góc đó (dùng cho nút Gen lại ảnh này).
         Trả về số ảnh tạo xong trong lần này."""
         try:
             png = item["png"] or core.load_main_image(item["path"])
@@ -1583,8 +1669,12 @@ class App(tk.Tk):
         def one(idx, angle):
             if self.stopping:
                 return
-            # bỏ qua góc đã có ảnh thành công (không gen lại tốn tiền)
-            if item["status"][idx] == 1:
+            # gen lại 1 góc chỉ định: luôn gen dù đã có ảnh
+            if only is None:
+                # bỏ qua góc đã có ảnh thành công (không gen lại tốn tiền)
+                if item["status"][idx] == 1:
+                    return
+            elif idx not in only:
                 return
             ref_path = self.pro_refs.get(idx)
             has_ref = bool(ref_path)

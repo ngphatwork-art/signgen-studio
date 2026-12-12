@@ -15,6 +15,8 @@ Reproduce THIS product exactly, as a physical object:
 - identical script name; spelled letter by letter, correctly, same lettering
   style, fully legible (never hidden by hands, glare, props or crop)
 - photoreal perspective and lighting; the product casts a real contact shadow
+- keep the product's TRUE proportions: never widen, flatten or stretch the sign
+  or its lettering to fill the frame; center it with margins instead
 Do NOT redesign, restyle, simplify, "clean up", recolor, mirror, or add/remove
 any element. If unsure, copy from the reference.
 The name on the product must read exactly: "{PRODUCT_NAME}".
