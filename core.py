@@ -12,6 +12,14 @@ MAX_INPUT_SIDE = 2048
 ANGLE_NAMES = ["01_personalization", "02_size_fit", "03_craftsmanship",
                "04_display", "05_gift"]
 
+# Tên file output trong <out_dir>/<SKU>/: ảnh main = 1.png, 5 góc = 2..6.png
+MAIN_FILE = "1.png"
+
+
+def angle_file(idx):
+    """Tên file cho góc thứ idx (0..4) -> 2.png .. 6.png."""
+    return f"{idx + 2}.png"
+
 
 def load_main_image(path):
     """Đọc ảnh main, chuẩn hoá về PNG, cạnh dài <= 2048px (tiết kiệm token)."""

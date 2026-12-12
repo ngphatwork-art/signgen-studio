@@ -930,7 +930,7 @@ class App(tk.Tk):
 
     # ---------- đóng gói ----------
     def _save_main_upscaled(self, item):
-        """Upscale ảnh main gốc (giữ đúng tỉ lệ) -> <SKU>/00_main.png.
+        """Upscale ảnh main gốc (giữ đúng tỉ lệ) -> <SKU>/1.png.
 
         Ảnh main đọc từ file gốc trên đĩa, không phải bản đã thu nhỏ 2048
         dùng để gửi API. Trả về bytes đã lưu (None nếu lỗi).
@@ -940,7 +940,7 @@ class App(tk.Tk):
                 src = f.read()
             final = core.upscale_aspect(src, self.settings["upscale"])
             core.save_png(final, os.path.join(self.settings["out_dir"],
-                                              item["sku"], "00_main.png"))
+                                              item["sku"], core.MAIN_FILE))
             return final
         except Exception as exc:  # noqa: BLE001
             self._log(f"[{item['sku']}] không lưu được ảnh main upscale: {exc}",
@@ -948,23 +948,25 @@ class App(tk.Tk):
             return None
 
     def _finalize_sku(self, item):
-        """Chốt thư mục SKU: chỉ còn 6 ảnh final, không raw, không zip.
+        """Chốt thư mục SKU: đúng 6 ảnh final 1.png..6.png.
 
-        00_main.png (ảnh main đã upscale) + 5 góc đã upscale nằm chung 1
-        thư mục. Xoá mọi *.zip của SKU cũ và xoá ảnh *_raw.png còn sót từ
-        bản cũ, để thư mục đúng 6 ảnh.
+        1.png (ảnh main đã upscale) + 2..6.png (5 góc đã upscale) nằm chung
+        1 thư mục. Xoá mọi *.zip, *_raw.png và các file theo tên cũ
+        (00_main.png, 01_personalization.png...) còn sót từ bản trước.
         """
         sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
         if not os.path.isdir(sku_dir):
             return
+        keep = {core.MAIN_FILE} | {core.angle_file(i) for i in range(5)}
         removed = 0
         for name in os.listdir(sku_dir):
             path = os.path.join(sku_dir, name)
             if not os.path.isfile(path):
                 continue
-            if not name.lower().endswith((".png", ".zip")):
+            low = name.lower()
+            if name in keep:
                 continue
-            if name.lower().endswith("_raw.png") or name.lower().endswith(".zip"):
+            if low.endswith(".png") or low.endswith(".zip"):
                 try:
                     os.remove(path)
                     removed += 1
@@ -982,9 +984,11 @@ class App(tk.Tk):
         files = sorted(f for f in os.listdir(sku_dir)
                        if f.lower().endswith(".png"))
         if removed:
-            self._log(f"[{item['sku']}] đã xoá {removed} file raw/zip cũ")
+            self._log(f"[{item['sku']}] đã xoá {removed} file cũ (raw/zip/"
+                      f"tên cũ)")
         if len(files) >= 6:
-            self._log(f"[{item['sku']}] đủ 6 ảnh trong {sku_dir}", "ok")
+            self._log(f"[{item['sku']}] đủ 6 ảnh (1..6.png) trong {sku_dir}",
+                      "ok")
         else:
             self._log(f"[{item['sku']}] hiện có {len(files)}/6 ảnh trong "
                       f"{sku_dir}", "warn")
@@ -1079,7 +1083,7 @@ class App(tk.Tk):
 
                 final = core.upscale(raw, self.settings["upscale"])
                 final_path = core.save_png(final, os.path.join(
-                    sku_dir, f"{angle['id']}_{angle['key']}.png"))
+                    sku_dir, core.angle_file(idx)))
                 with open(os.path.join(prompts_dir, f"{item['sku']}_{angle['id']}.txt"),
                           "w", encoding="utf-8") as f:
                     f.write(prompt)
@@ -1198,10 +1202,10 @@ class App(tk.Tk):
                     p = os.path.join(sku_dir, name)
                     if not os.path.isfile(p) or not name.lower().endswith(".png"):
                         continue
-                    # 00_main.png là ảnh main upscale từ đúng file gốc —
-                    # gen lại 5 góc không đổi ảnh main nên giữ nguyên, khỏi
-                    # dời đi rồi phải tự tạo lại.
-                    if name == "00_main.png":
+                    # 1.png là ảnh main upscale từ đúng file gốc — gen lại
+                    # 5 góc không đổi ảnh main nên giữ nguyên, khỏi dời đi
+                    # rồi phải tự tạo lại.
+                    if name == core.MAIN_FILE:
                         continue
                     os.makedirs(old_dir, exist_ok=True)
                     try:
@@ -1251,9 +1255,9 @@ class App(tk.Tk):
         sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
         if os.path.isdir(sku_dir):
             old_dir = os.path.join(sku_dir, f"_old_{ts}")
-            prefix = angle["id"] + "_"
+            target = core.angle_file(idx)
             for name in os.listdir(sku_dir):
-                if not name.startswith(prefix) or not name.endswith(".png"):
+                if name != target or not name.endswith(".png"):
                     continue
                 os.makedirs(old_dir, exist_ok=True)
                 try:
@@ -1782,7 +1786,7 @@ class App(tk.Tk):
 
             final = core.upscale(raw, self.settings["upscale"])
             path = core.save_png(final, os.path.join(
-                sku_dir, f"{angle['id']}_{angle['key']}.png"))
+                sku_dir, core.angle_file(idx)))
             with open(os.path.join(prompts_dir,
                                    f"{item['sku']}_{angle['id']}_pro.txt"),
                       "w", encoding="utf-8") as f:
