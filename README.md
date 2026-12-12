@@ -85,12 +85,19 @@ Không nhập key trong app thì tool đọc `OPENAI_API_KEY` / `GEMINI_API_KEY`
 ```
 output/
   <SKU>/
-    01_personalization.png     # ảnh final, đã upscale
-    01_personalization_raw.png # ảnh gốc 1024 từ API
-    ...
+    00_main.png                # ảnh main gốc, đã upscale (giữ đúng tỉ lệ)
+    01_personalization.png     # 5 góc, chỉ giữ ảnh đã upscale
+    02_size_fit.png
+    03_craftsmanship.png
+    04_display.png
+    05_gift.png
     manifest.json
   prompts_used/<SKU>_01.txt    # prompt thật đã gửi
 ```
+Đúng **6 ảnh PNG nằm chung 1 thư mục `<SKU>/`** — không lưu ảnh raw của API,
+không nén thành `.zip`. Bản cũ còn sót `*_raw.png` / `<SKU>.zip` sẽ tự bị xoá
+khi ảnh đó được gen lại.
+
 SKU = tên file ảnh main không có extension (`OLIVIA-001.jpg` → `OLIVIA-001`).
 Tên trên biển mặc định lấy từ phần đầu của tên file (`Olivia`) và sửa được trong sidebar.
 

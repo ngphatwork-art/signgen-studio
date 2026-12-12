@@ -928,6 +928,67 @@ class App(tk.Tk):
             self.post(lambda: self.btn_stop.configure(state="disabled"))
             self._log(f"Kết thúc run · tổng ${self.total_cost:.3f}", "ok")
 
+    # ---------- đóng gói ----------
+    def _save_main_upscaled(self, item):
+        """Upscale ảnh main gốc (giữ đúng tỉ lệ) -> <SKU>/00_main.png.
+
+        Ảnh main đọc từ file gốc trên đĩa, không phải bản đã thu nhỏ 2048
+        dùng để gửi API. Trả về bytes đã lưu (None nếu lỗi).
+        """
+        try:
+            with open(item["path"], "rb") as f:
+                src = f.read()
+            final = core.upscale_aspect(src, self.settings["upscale"])
+            core.save_png(final, os.path.join(self.settings["out_dir"],
+                                              item["sku"], "00_main.png"))
+            return final
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"[{item['sku']}] không lưu được ảnh main upscale: {exc}",
+                      "warn")
+            return None
+
+    def _finalize_sku(self, item):
+        """Chốt thư mục SKU: chỉ còn 6 ảnh final, không raw, không zip.
+
+        00_main.png (ảnh main đã upscale) + 5 góc đã upscale nằm chung 1
+        thư mục. Xoá mọi *.zip của SKU cũ và xoá ảnh *_raw.png còn sót từ
+        bản cũ, để thư mục đúng 6 ảnh.
+        """
+        sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
+        if not os.path.isdir(sku_dir):
+            return
+        removed = 0
+        for name in os.listdir(sku_dir):
+            path = os.path.join(sku_dir, name)
+            if not os.path.isfile(path):
+                continue
+            if not name.lower().endswith((".png", ".zip")):
+                continue
+            if name.lower().endswith("_raw.png") or name.lower().endswith(".zip"):
+                try:
+                    os.remove(path)
+                    removed += 1
+                except OSError as exc:  # noqa: BLE001
+                    self._log(f"[{item['sku']}] không xoá được {name}: {exc}",
+                              "warn")
+        zip_path = os.path.join(self.settings["out_dir"], item["sku"] + ".zip")
+        if os.path.isfile(zip_path):
+            try:
+                os.remove(zip_path)
+                removed += 1
+            except OSError as exc:  # noqa: BLE001
+                self._log(f"[{item['sku']}] không xoá được zip: {exc}", "warn")
+
+        files = sorted(f for f in os.listdir(sku_dir)
+                       if f.lower().endswith(".png"))
+        if removed:
+            self._log(f"[{item['sku']}] đã xoá {removed} file raw/zip cũ")
+        if len(files) >= 6:
+            self._log(f"[{item['sku']}] đủ 6 ảnh trong {sku_dir}", "ok")
+        else:
+            self._log(f"[{item['sku']}] hiện có {len(files)}/6 ảnh trong "
+                      f"{sku_dir}", "warn")
+
     def _run_sku(self, item, only=None):
         """Gen 5 góc cho 1 SKU (only=[idx] -> chỉ gen góc đó).
         Trả về số ảnh đã xong."""
@@ -941,6 +1002,7 @@ class App(tk.Tk):
         sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
         prompts_dir = os.path.join(self.settings["out_dir"], "prompts_used")
         os.makedirs(prompts_dir, exist_ok=True)
+        self._save_main_upscaled(item)   # 00_main.png nằm chung thư mục SKU
         finished = sum(1 for s in item["status"] if s == 1)
 
         for idx, angle in enumerate(prompts.ANGLES):
@@ -1015,8 +1077,6 @@ class App(tk.Tk):
                         continue
                     self.repair_text = ""
 
-                core.save_png(raw, os.path.join(sku_dir,
-                                                f"{angle['id']}_{angle['key']}_raw.png"))
                 final = core.upscale(raw, self.settings["upscale"])
                 final_path = core.save_png(final, os.path.join(
                     sku_dir, f"{angle['id']}_{angle['key']}.png"))
@@ -1040,6 +1100,7 @@ class App(tk.Tk):
                 self._log(f"[{item['sku']}] {angle['id']} xong", "ok")
                 break
 
+        self._finalize_sku(item)
         return finished
 
     # ---------- thao tác ----------
@@ -1136,6 +1197,11 @@ class App(tk.Tk):
                 for name in os.listdir(sku_dir):
                     p = os.path.join(sku_dir, name)
                     if not os.path.isfile(p) or not name.lower().endswith(".png"):
+                        continue
+                    # 00_main.png là ảnh main upscale từ đúng file gốc —
+                    # gen lại 5 góc không đổi ảnh main nên giữ nguyên, khỏi
+                    # dời đi rồi phải tự tạo lại.
+                    if name == "00_main.png":
                         continue
                     os.makedirs(old_dir, exist_ok=True)
                     try:
@@ -1664,6 +1730,7 @@ class App(tk.Tk):
         sku_dir = os.path.join(self.settings["out_dir"], item["sku"])
         prompts_dir = os.path.join(self.settings["out_dir"], "prompts_used")
         os.makedirs(prompts_dir, exist_ok=True)
+        self._save_main_upscaled(item)   # 00_main.png nằm chung thư mục SKU
         done_count = [0]
 
         def one(idx, angle):
@@ -1716,8 +1783,6 @@ class App(tk.Tk):
             final = core.upscale(raw, self.settings["upscale"])
             path = core.save_png(final, os.path.join(
                 sku_dir, f"{angle['id']}_{angle['key']}.png"))
-            core.save_png(raw, os.path.join(
-                sku_dir, f"{angle['id']}_{angle['key']}_raw.png"))
             with open(os.path.join(prompts_dir,
                                    f"{item['sku']}_{angle['id']}_pro.txt"),
                       "w", encoding="utf-8") as f:
@@ -1757,6 +1822,7 @@ class App(tk.Tk):
             "model": self.settings["model"], "done": done_count[0],
             "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         })
+        self._finalize_sku(item)
         self._log(f"[Pro] {item['sku']} xong {done_count[0]}/5 ảnh", "ok")
         return done_count[0]
 

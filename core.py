@@ -53,6 +53,28 @@ def upscale(png_bytes, target=2048):
         return buf.getvalue()
 
 
+def upscale_aspect(png_bytes, target=2048):
+    """Upscale GIỮ ĐÚNG TỈ LỆ (dùng cho ảnh main / ảnh tham chiếu).
+
+    core.upscale() ép về hình vuông target×target vì ảnh API trả về luôn
+    vuông; ảnh main là ảnh chụp biển thật (ngang/dọc), ép vuông sẽ bè biển.
+    Cạnh dài -> target px, cạnh kia theo đúng tỉ lệ. Ảnh đã lớn hơn hoặc
+    bằng target thì giữ nguyên.
+    """
+    with Image.open(io.BytesIO(png_bytes)) as img:
+        img = img.convert("RGB")
+        longest = max(img.size)
+        if longest >= target:
+            return png_bytes
+        ratio = target / longest
+        size = (max(1, round(img.width * ratio)),
+                max(1, round(img.height * ratio)))
+        img = img.resize(size, Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+
 def write_manifest(sku_dir, entries):
     path = os.path.join(sku_dir, "manifest.json")
     with open(path, "w", encoding="utf-8") as f:
