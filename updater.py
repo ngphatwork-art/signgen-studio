@@ -5,7 +5,7 @@ import threading
 
 import requests
 
-APP_VERSION = "4.0.3"
+APP_VERSION = "4.0.4"
 REPO = "ngphatwork-art/signgen-studio"
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD_URL = f"https://github.com/{REPO}/releases/latest"

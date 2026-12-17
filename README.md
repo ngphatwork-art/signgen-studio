@@ -131,6 +131,24 @@ Dùng được cả key bán lại qua relay, ví dụ `api.xah.io`:
 Nếu relay báo lỗi param lạ, app tự gửi lại với body tối thiểu
 `{model, prompt, n, size}` giống đúng curl mẫu.
 
+## fal.ai (FLUX 3.1 Fast Edit)
+
+Dùng key lấy ở https://fal.ai/dashboard → **Keys** (dạng `key-id:secret`):
+
+⚙ Cài đặt → **Nhà cung cấp** = `fal`
+- **API key**: dán key fal (app gửi header `Authorization: Key <key>`).
+- **Model**: `blackforestlabs/flux-3.1/fast/edit-image` (mặc định, gõ được model fal khác).
+- **Upscale (px)** quyết định tier tính phí của fal: `1024` → `1k`
+  ($0.015/ảnh), `2048` → `2k` ($0.04/ảnh), `3000`/`4096` → `4k` ($0.11/ảnh).
+  Ảnh luôn xuất 1:1, PNG; ảnh main gửi kèm dạng data-URI (model nhận tới 10 ảnh
+  tham chiếu nên chế độ Pro gửi được cả ảnh mẫu bố cục).
+- **Model đọc ảnh (Pro)**: fal đọc ảnh qua `openrouter/router/vision`
+  (mặc định `google/gemini-3.1-flash-lite`; đổi được trong combobox).
+- App submit lên `https://queue.fal.run/<model>`, chờ tới `COMPLETED` rồi tải
+  ảnh từ URL kết quả. Key sai → báo `fal từ chối API key (HTTP 401/403)`;
+  hết credits → `HẾT CREDITS fal (HTTP 402)`.
+- Nút **Kiểm tra API** gọi `GET https://api.fal.ai/v1/models` (không tốn tiền).
+
 ## Cho người khác test
 1. Tải `SignGenStudio.exe` từ **Releases**, đặt vào 1 thư mục riêng, mở app.
 2. Tải `settings.example.json` về, **đổi tên thành `settings.json`**, đặt cạnh file exe

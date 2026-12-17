@@ -16,6 +16,45 @@ class ApiError(Exception):
 RETRIES = 4
 TIMEOUT = 240
 
+# Google trả 429 kèm "check your plan and billing details" khi model KHÔNG có
+# quota trong gói đang dùng (điển hình: key miễn phí gọi model tạo ảnh). Thử
+# lại bao nhiêu lần cũng vô ích, nên nhận diện để dừng ngay và báo đúng bệnh.
+_QUOTA_HINTS = ("exceeded your current quota", "resource_exhausted",
+                "quota exceeded", "billing details")
+
+
+def _is_quota_error(body):
+    low = (body or "").lower()
+    return any(h in low for h in _QUOTA_HINTS)
+
+
+def _retry_delay(body, default=None):
+    """Google trả về retryDelay: "37s" — đọc ra số giây (None nếu không có)."""
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body or "")
+    if not m:
+        return default
+    try:
+        return min(120.0, float(m.group(1)))
+    except ValueError:
+        return default
+
+
+def explain_429(body):
+    """Câu giải thích ngắn gọn cho 429, dùng chung cho log và hộp thoại."""
+    if _is_quota_error(body):
+        return (
+            "HẾT QUOTA (HTTP 429) — model này không có hạn mức trong gói đang "
+            "dùng.\n"
+            "Gói MIỄN PHÍ của Google không kèm model tạo ảnh (Nano Banana / "
+            "gemini-*-image): key free vẫn ĐỌC ảnh được bằng model chữ, nhưng "
+            "gọi gen ảnh luôn trả 429.\n"
+            "Cách chạy tiếp: (1) bật billing cho key này trong Google AI Studio "
+            "rồi trả tiền theo ảnh (~$0.03–0.13/ảnh), hoặc (2) dùng relay trả "
+            "phí ở Cài đặt, hoặc (3) nếu là hạn mức theo phút thì chờ vài phút "
+            "rồi thử lại.")
+    return ("HTTP 429 — bị giới hạn tần suất (quá nhiều request/phút). "
+            "Chờ vài phút hoặc giảm 'Số request song song' trong Cài đặt.")
+
 # Giá ước lượng gpt-image / token output $30/1M → quy đổi gần đúng USD/ảnh 1024.
 # Bảng chỉ để hiển thị chi phí dự kiến ở footer; manifest ghi usage token thật.
 COST_USD = {"high": 0.25, "medium": 0.10, "low": 0.04,
@@ -24,6 +63,19 @@ COST_USD = {"high": 0.25, "medium": 0.10, "low": 0.04,
 DEFAULT_TP_BASE = "https://api.xah.io"
 DEFAULT_TP_MODEL = "haiphu95pdp/gpt-image-2"
 
+# fal.ai (queue API): key dạng "Key <FAL_KEY>", submit -> poll -> lấy kết quả
+FAL_BASE = "https://queue.fal.run"
+FAL_API = "https://api.fal.ai"
+DEFAULT_FAL_MODEL = "blackforestlabs/flux-3.1/fast/edit-image"
+# Model đọc ảnh (Pro) trên fal: openrouter/router/vision, chọn LLM vision
+FAL_VISION_MODEL = "openrouter/router/vision"
+FAL_READ_LLMS = ["google/gemini-3.1-flash-lite", "google/gemini-2.5-flash",
+                 "google/gemini-2.5-flash-lite", "openai/gpt-4o",
+                 "openai/gpt-4.1", "qwen/qwen3-vl-32b-instruct",
+                 "x-ai/grok-4-fast"]
+# Giá fal (USD/ảnh, 2026) cho flux-3.1 fast edit-image theo tier resolution
+FAL_COST_USD = {"1k": 0.015, "2k": 0.04, "4k": 0.11}
+
 # Kiểu gọi thực tế của request gần nhất: "edits" | "generations" | "gemini"
 LAST_MODE = ""
 
@@ -31,7 +83,7 @@ LAST_MODE = ""
 
 
 def _post(url, *, headers=None, json_body=None, files=None, data=None):
-    """POST có backoff cho lỗi mạng / 429 / 5xx; 4xx khác thì raise luôn."""
+    """POST có backoff cho lỗi mạng / 5xx; 429 xử lý riêng; 4xx khác raise luôn."""
     last_error = "không rõ"
     for attempt in range(RETRIES + 1):
         try:
@@ -40,8 +92,18 @@ def _post(url, *, headers=None, json_body=None, files=None, data=None):
             if resp.status_code in (429, 500, 502, 503, 504):
                 body = resp.text[:500]
                 # Hết credits / hết quota thì retry cũng vô ích -> dừng ngay.
-                if "insufficient_quota" in body or "credit_balance_exhausted" in body:
+                if ("insufficient_quota" in body
+                        or "credit_balance_exhausted" in body):
                     raise ApiError("HẾT CREDITS: " + body)
+                if resp.status_code == 429:
+                    # 429 vì model không có quota trong gói (key free + model
+                    # tạo ảnh): chờ mấy chục giây cũng không hết -> báo luôn.
+                    if _is_quota_error(body) and _retry_delay(body) is None:
+                        raise ApiError(explain_429(body))
+                    delay = _retry_delay(body, 2 ** attempt * 2)
+                    last_error = explain_429(body)
+                    time.sleep(min(90.0, delay))
+                    continue
                 last_error = f"HTTP {resp.status_code}: {resp.text[:300]}"
             elif resp.status_code >= 400:
                 body = resp.text[:500]
@@ -255,6 +317,10 @@ def list_models(settings):
     provider = settings.get("provider")
     key = settings.get("api_key", "")
 
+    if provider == "fal":
+        # fal không có endpoint liệt kê model công khai -> trả danh sách gợi ý.
+        return [DEFAULT_FAL_MODEL], list(FAL_READ_LLMS)
+
     if provider == "gemini":
         base = (settings.get("gem_base_url") or "").rstrip("/") \
             or "https://generativelanguage.googleapis.com"
@@ -309,6 +375,17 @@ def probe(settings):
     Trả về dict {path: status_code hoặc lỗi}. 401/403 = route có nhưng key sai;
     404/405 = không có route; 400/422 = có route nhưng thiếu tham số."""
     result = {}
+    if settings.get("provider") == "fal":
+        try:
+            r = requests.get(f"{FAL_API}/v1/models",
+                             headers={"Authorization":
+                                      f"Key {settings.get('api_key', '')}"},
+                             params={"limit": 1}, timeout=30)
+            result["api.fal.ai/v1/models"] = r.status_code
+        except requests.RequestException as exc:
+            result["api.fal.ai/v1/models"] = str(exc)
+        return result
+
     if settings.get("provider") == "gemini":
         base = (settings.get("gem_base_url") or "").rstrip("/") \
             or "https://generativelanguage.googleapis.com"
@@ -394,11 +471,152 @@ def _openai_chat_image(png_bytes, prompt, settings, quality):
                    + content[:300] + " | " + json.dumps(data, ensure_ascii=False)[:200])
 
 
+def _fal_headers(api_key):
+    return {"Authorization": f"Key {api_key}", "Content-Type": "application/json"}
+
+
+def _fal_resolution(settings):
+    """Upscale (px) trong Cài đặt -> tier của fal: 1k / 2k / 4k."""
+    try:
+        px = int(settings.get("upscale") or 2048)
+    except (TypeError, ValueError):
+        px = 2048
+    if px <= 1536:
+        return "1k"
+    if px <= 2560:
+        return "2k"
+    return "4k"
+
+
+def _fal_http(method, url, api_key, body=None, timeout=60):
+    """Gọi fal REST: trả JSON, lỗi -> ApiError với thông báo dễ hiểu."""
+    try:
+        if method == "POST":
+            resp = requests.post(url, headers=_fal_headers(api_key), json=body,
+                                 timeout=timeout)
+        else:
+            resp = requests.get(url, headers={"Authorization": f"Key {api_key}"},
+                                timeout=timeout)
+    except requests.RequestException as exc:
+        raise ApiError(f"Không kết nối được fal: {exc}") from exc
+    if resp.status_code in (401, 403):
+        raise ApiError(f"fal từ chối API key (HTTP {resp.status_code}): "
+                       f"{resp.text[:300]}")
+    if resp.status_code == 402:
+        raise ApiError("HẾT CREDITS fal (HTTP 402): " + resp.text[:300])
+    if resp.status_code >= 400:
+        raise ApiError(f"fal HTTP {resp.status_code}: {resp.text[:400]}")
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise ApiError("fal trả về không phải JSON: " + resp.text[:200]) from exc
+
+
+def _fal_run(model, body, api_key, timeout=TIMEOUT):
+    """Submit lên queue fal, chờ tới COMPLETED, trả JSON kết quả cuối."""
+    model = (model or DEFAULT_FAL_MODEL).strip().strip("/")
+    submit = _fal_http("POST", f"{FAL_BASE}/{model}", api_key, body, timeout=90)
+    req_id = submit.get("request_id") or ""
+    status_url = submit.get("status_url")
+    response_url = submit.get("response_url")
+    if not status_url and req_id:
+        status_url = f"{FAL_BASE}/{model}/requests/{req_id}/status"
+    if not response_url and req_id:
+        response_url = f"{FAL_BASE}/{model}/requests/{req_id}"
+    if not status_url or not response_url:
+        raise ApiError("fal không trả về status_url/response_url: "
+                       + json.dumps(submit, ensure_ascii=False)[:300])
+    deadline = time.time() + timeout
+    delay = 1.0
+    while True:
+        if time.time() > deadline:
+            raise ApiError(f"fal quá thời gian chờ ({timeout}s) — "
+                           f"request {req_id}")
+        time.sleep(delay)
+        st = _fal_http("GET", status_url, api_key)
+        status = (st.get("status") or "").upper()
+        if status == "COMPLETED":
+            break
+        if status in ("FAILED", "ERROR", "CANCELLED"):
+            raise ApiError("fal báo lỗi: "
+                           + json.dumps(st, ensure_ascii=False)[:300])
+        delay = min(3.0, delay + 0.5)
+    return _fal_http("GET", response_url, api_key)
+
+
+def _fal_edit(images, prompt, settings):
+    """Gen ảnh bằng fal (mặc định blackforestlabs/flux-3.1/fast/edit-image).
+
+    images: list bytes PNG (1 ảnh cho Auto/Thủ công, [main, mẫu] cho Pro).
+    Trả (png_bytes, cost_usd). Ảnh gửi dạng data URI (model nhận tối đa 10).
+    """
+    global LAST_MODE
+    key = (settings.get("api_key") or "").strip()
+    if not key:
+        raise ApiError("Chưa có fal API key. Bấm ⚙ Cài đặt để nhập key.")
+    model = (settings.get("model") or DEFAULT_FAL_MODEL).strip()
+    res = _fal_resolution(settings)
+    body = {
+        "prompt": prompt,
+        "image_urls": ["data:image/png;base64,"
+                       + base64.b64encode(img).decode() for img in images],
+        "aspect_ratio": "1:1",
+        "resolution": res,
+        "output_format": "png",
+        "safety_tolerance": 2,
+    }
+    LAST_MODE = "fal"
+    data = _fal_run(model, body, key)
+    imgs = data.get("images") or []
+    if not imgs or not imgs[0].get("url"):
+        raise ApiError("fal không trả về ảnh: "
+                       + json.dumps(data, ensure_ascii=False)[:400])
+    png = _bytes_from_url(imgs[0]["url"])
+    return png, FAL_COST_USD.get(res, 0.0)
+
+
+def _fal_read(png_bytes, prompt, settings):
+    """Đọc ảnh -> text bằng VLM trên fal (openrouter/router/vision)."""
+    key = (settings.get("api_key") or "").strip()
+    model = (settings.get("read_model") or "").strip()
+    if "/" not in model:
+        model = FAL_READ_LLMS[0]
+    body = {
+        "prompt": prompt,
+        "image_urls": ["data:image/png;base64,"
+                       + base64.b64encode(png_bytes).decode()],
+        "model": model,
+    }
+    data = _fal_run(FAL_VISION_MODEL, body, key, timeout=180)
+    out = (data.get("output") or "").strip()
+    if not out:
+        raise ApiError("fal VLM không trả text: "
+                       + json.dumps(data, ensure_ascii=False)[:300])
+    return out
+
+
+def read_image(png_bytes, prompt, settings, model=None):
+    """Đọc ảnh -> text. Gemini dùng gemini_read; fal dùng VLM trên fal."""
+    if settings.get("provider") == "fal":
+        return _fal_read(png_bytes, prompt, settings)
+    return gemini_read(png_bytes, prompt, settings, model)
+
+
+def edit_multi(images, prompt, settings):
+    """Nhiều ảnh đầu vào (Pro: [ảnh main, ảnh mẫu]). Trả (png_bytes, text)."""
+    if settings.get("provider") == "fal":
+        png, _cost = _fal_edit(images, prompt, settings)
+        return png, ""
+    return gemini_multi(images, prompt, settings)
+
+
 def generate(png_bytes, prompt, settings, quality="high"):
     """Trả về (png_bytes, cost_usd)."""
     if not settings.get("api_key"):
         raise ApiError("Chưa có API key. Bấm Cài đặt API để nhập key.")
     provider = settings["provider"]
+    if provider == "fal":
+        return _fal_edit([png_bytes], prompt, settings)
     if provider == "thirdparty":
         return _thirdparty_generate(png_bytes, prompt, settings, quality)
     if provider == "openai":
@@ -413,4 +631,5 @@ def generate(png_bytes, prompt, settings, quality="high"):
 
 def available_key():
     """Key lấy từ biến môi trường nếu người dùng không nhập trong app."""
-    return (os.environ.get("OPENAI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    return (os.environ.get("OPENAI_API_KEY") or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("FAL_KEY") or "").strip()

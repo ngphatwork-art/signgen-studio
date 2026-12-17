@@ -81,7 +81,15 @@ MODELS = {
         "wowztools/nano-banana-pro",
         "haiphu95pdp/gemini-3.1-flash-image",
     ],
+    # fal.ai (queue API) — model chính: FLUX 3.1 Fast Edit
+    "fal": ["blackforestlabs/flux-3.1/fast/edit-image"],
 }
+
+# model đọc ảnh (vision) khi dùng fal (openrouter/router/vision)
+FAL_READ_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-2.5-flash",
+                   "google/gemini-2.5-flash-lite", "openai/gpt-4o",
+                   "openai/gpt-4.1", "qwen/qwen3-vl-32b-instruct",
+                   "x-ai/grok-4-fast"]
 
 # model đọc ảnh (vision) — gemini-2.5-flash đã bị Google khoá với user mới
 READ_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
@@ -110,6 +118,9 @@ class App(tk.Tk):
         self.stopping = False
         self.running = False
         self.total_cost = 0.0
+        # 429 hết quota: nhiều luồng Pro cùng lỗi -> chỉ báo 1 lần
+        self._quota_lock = threading.Lock()
+        self._quota_reported = False
         self.preview_ref = None
         self.chips = []
         self.current_item = None
@@ -1048,6 +1059,13 @@ class App(tk.Tk):
                         self._log("API key sai hoặc không hợp lệ — đã dừng run. "
                                   "Kiểm tra lại ở ⚙ Cài đặt.", "err")
                         break
+                    if "HẾT QUOTA" in msg:
+                        self.stopping = True
+                        self._log(f"[{item['sku']}] {angle['id']}: {msg}", "err")
+                        self._log("Đã dừng run để khỏi tốn thời gian — xem cách "
+                                  "chạy tiếp ở dòng trên (ảnh đã xong giữ nguyên).",
+                                  "warn")
+                        break
                     self._log(f"[{item['sku']}] {angle['id']} lỗi: {msg[:300]}", "err")
                     break
 
@@ -1462,7 +1480,8 @@ class App(tk.Tk):
             return widget
 
         provider = ttk.Combobox(dlg, state="readonly",
-                                values=["openai", "gemini", "thirdparty"], width=30)
+                                values=["openai", "gemini", "thirdparty", "fal"],
+                                width=30)
         provider.set(self.settings["provider"])
         row(0, "Nhà cung cấp", provider)
 
@@ -1476,6 +1495,10 @@ class App(tk.Tk):
             values = MODELS.get(key, [])
             model["values"] = values
             model.set(values[0] if values else "")
+            rvals = FAL_READ_MODELS if key == "fal" else READ_MODELS
+            read_model["values"] = rvals
+            if read_model.get() not in rvals:
+                read_model.set(rvals[0])
         provider.bind("<<ComboboxSelected>>", on_provider)
 
         key = self._field(dlg, width=44, show="*")
@@ -1517,8 +1540,15 @@ class App(tk.Tk):
         tp_mode.set(self.settings.get("tp_mode") or "auto")
         row(9, "Kiểu gọi bên thứ 3", tp_mode)
 
-        read_model = ttk.Combobox(dlg, width=30, values=READ_MODELS)
-        read_model.set(self.settings.get("read_model") or READ_MODELS[0])
+        read_model = ttk.Combobox(dlg, width=30,
+                                  values=(FAL_READ_MODELS
+                                          if provider.get() == "fal"
+                                          else READ_MODELS))
+        cur_read = self.settings.get("read_model") or ""
+        if not cur_read:
+            cur_read = (FAL_READ_MODELS[0] if provider.get() == "fal"
+                        else READ_MODELS[0])
+        read_model.set(cur_read)
         row(10, "Model đọc ảnh (Pro)", read_model)
 
         conc = ttk.Combobox(dlg, state="readonly", width=30,
@@ -1673,7 +1703,7 @@ class App(tk.Tk):
             try:
                 png = item["png"] or core.load_main_image(item["path"])
                 item["png"] = png
-                raw = api.gemini_read(png, pro_prompts.READ_PROMPT, self.settings)
+                raw = api.read_image(png, pro_prompts.READ_PROMPT, self.settings)
                 data, err = pro_prompts.parse_read_json(raw)
             except api.ApiError as exc:
                 data, err = None, str(exc)
@@ -1767,15 +1797,26 @@ class App(tk.Tk):
             self._set_status(f"{item['sku']} · Pro {angle['id']} {angle['label']}…")
             self.post(lambda i=idx: self._mark_generating(i))
             try:
-                raw, _text = api.gemini_multi(images, prompt, self.settings)
+                raw, _text = api.edit_multi(images, prompt, self.settings)
             except api.ApiError as exc:
                 msg = str(exc)
+                item["status"][idx] = 2
+                self._refresh_tree(item)
+                if "HẾT QUOTA" in msg:
+                    # 5 luồng cùng dính 429 -> chỉ báo 1 lần rồi dừng cả lô.
+                    with self._quota_lock:
+                        first = not self._quota_reported
+                        self._quota_reported = True
+                    self.stopping = True
+                    if first:
+                        self._log(f"[Pro] {angle['id']}: {msg}", "err")
+                        self._log("Đã dừng run — key hiện tại không có hạn mức "
+                                  "cho model tạo ảnh.", "warn")
+                    return
                 self._log(f"[Pro] {angle['id']} lỗi: {msg[:250]}", "err")
                 if "safety" in msg.lower() or "blocked" in msg.lower():
                     self._log("[Pro] ảnh có trẻ em dễ bị chặn — thử lại "
                               "hoặc đổi prompt.", "warn")
-                item["status"][idx] = 2
-                self._refresh_tree(item)
                 return
             if raw is None:
                 self._log(f"[Pro] {angle['id']}: model chỉ trả chữ, không có ảnh",
@@ -1892,7 +1933,20 @@ class App(tk.Tk):
         def work():
             result = api.probe(conf)
             lines = [f"{path} → {code}" for path, code in result.items()]
-            if conf.get("provider") == "gemini":
+            if conf.get("provider") == "fal":
+                code = result.get("api.fal.ai/v1/models")
+                if code == 200:
+                    lines.append("KẾT LUẬN: key fal HỢP LỆ. Model mặc định "
+                                 "blackforestlabs/flux-3.1/fast/edit-image "
+                                 "(ảnh 1:1, tính phí theo Upscale: 1k/2k/4k).")
+                elif code in (401, 403):
+                    lines.append("KẾT LUẬN: key fal bị từ chối (401/403). "
+                                 "Kiểm tra lại key ở fal.ai/dashboard → Keys.")
+                else:
+                    lines.append(f"KẾT LUẬN: không kết nối được fal (mã {code}). "
+                                 "Kiểm tra mạng rồi thử lại.")
+                ok = code == 200
+            elif conf.get("provider") == "gemini":
                 code = result.get("/v1beta/models")
                 if code == 200:
                     lines.append("KẾT LUẬN: key Gemini HỢP LỆ, endpoint trả lời bình "
